@@ -81,7 +81,7 @@ const sources = JSON.parse(document.querySelector("#module-sources").textContent
 const root = "demo/ar.js";
 const dependencies = {};
 for (const [path, source] of Object.entries(sources)) {
-  dependencies[path] = [...source.matchAll(/(?:from\\s*|import\\s*)["']([^"']+)["']/g)]
+  dependencies[path] = [...source.matchAll(/(?:from\s*|import\s*)["']([^"']+)["']/g)]
     .map(match => match[1]).filter(spec => spec.startsWith("."))
     .map(spec => new URL(spec, "https://bundle.invalid/" + path).pathname.slice(1));
 }
@@ -97,7 +97,7 @@ Object.keys(sources).forEach(visit);
 const urls = {};
 for (const path of ordered) {
   let code = sources[path];
-  code = code.replace(/((?:from\\s*|import\\s*)["'])([^"']+)(["'])/g, (whole, before, spec, after) => {
+  code = code.replace(/((?:from\s*|import\s*)["'])([^"']+)(["'])/g, (whole, before, spec, after) => {
     if (!spec.startsWith(".")) return whole;
     const dep = new URL(spec, "https://bundle.invalid/" + path).pathname.slice(1);
     if (!urls[dep]) throw new Error("Missing bundled module: " + dep);
