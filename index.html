@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#171b20" />
-  <title>Virtual Atari — 3D Hardware Preview</title>
+  <title>Virtual Atari — AR Hardware</title>
   <style>
     :root { color-scheme: dark; --panel: rgba(18,22,27,.9); --line: rgba(255,255,255,.12); --muted:#aab4bf; --accent:#f15a38; }
     * { box-sizing:border-box; }
@@ -89,7 +89,7 @@
   <div class="topbar">
     <div class="brand">
       <div class="brand-mark">V</div>
-      <div><div class="brand-title">VIRTUAL ATARI</div><div class="brand-sub">ROOM-SCALE HARDWARE · AR PREVIEW 0.3</div></div>
+      <div><div class="brand-title">VIRTUAL ATARI</div><div class="brand-sub">ROOM-SCALE HARDWARE · AR PREVIEW 0.4</div></div>
     </div>
     <div class="status-pill"><span class="status-dot" id="status-dot"></span><span id="status-text">Starting emulator…</span></div>
   </div>
@@ -103,6 +103,7 @@
       <button class="primary" id="enter-ar" disabled>◎ Enter AR</button>
       <button id="place-tv" disabled class="mode-selected">Place TV</button>
       <button id="place-atari" disabled>Place Atari</button>
+      <button id="place-controller" disabled>Place Joystick</button>
     </div>
     <div class="button-row rom-row">
       <button id="load-demo" disabled>↻ Reload built-in ROM</button>
@@ -143,6 +144,7 @@
     const enterARButton = document.getElementById('enter-ar');
     const placeTVButton = document.getElementById('place-tv');
     const placeAtariButton = document.getElementById('place-atari');
+    const placeControllerButton = document.getElementById('place-controller');
     const helpText = document.getElementById('help-text');
 
     let screenCanvas = null;
@@ -152,6 +154,7 @@
     let screenMesh = null;
     let javatariReady = false;
     let modelsReady = false;
+    let controllerModelLoaded = false;
     let activePlacement = 'tv';
     let hitTestSource = null;
     let currentXRSession = null;
@@ -292,6 +295,12 @@
     atari.scale.setScalar(.32);
     scene.add(atari);
 
+    // A separate root lets the joystick be positioned independently of the console.
+    const controller = new THREE.Group();
+    controller.position.set(-.68, .86, .55);
+    controller.scale.setScalar(.32);
+    scene.add(controller);
+
     const placeholderCanvas = document.createElement('canvas');
     placeholderCanvas.width = 320; placeholderCanvas.height = 240;
     const placeholderContext = placeholderCanvas.getContext('2d');
@@ -308,10 +317,11 @@
     screenTexture.generateMipmaps = false;
 
     function addLiveScreenToTV(tvModel) {
-      // The exported TV has a front display panel at z=0.75, x=±0.40625,
-      // y=0.15625..0.84375. Fit the emulator's 4:3 image within that panel.
+      // The TV's screen-off mockup face in the OBJ is the front quad at z=+0.75,
+      // x=-0.40625..+0.40625 and y=0.15625..0.84375. Fit the 4:3 picture
+      // inside that exact modeled screen panel, preserving its surrounding bezel.
       const screenWidth = .8125;
-      const screenHeight = screenWidth * 3 / 4;
+      const screenHeight = .609375;
       const geometry = new THREE.PlaneGeometry(screenWidth, screenHeight, 18, 14);
       const positions = geometry.attributes.position;
       for (let i = 0; i < positions.count; i++) {
@@ -321,7 +331,7 @@
       }
       geometry.computeVertexNormals();
       screenMesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: screenTexture, toneMapped: false }));
-      screenMesh.position.set(0, .5, .7525);
+      screenMesh.position.set(0, .5, .7515);
       screenMesh.renderOrder = 3;
       tvModel.add(screenMesh);
     }
@@ -355,26 +365,6 @@
       });
     }
 
-    function addSimpleJoystick(parent) {
-      // No joystick model was included in the uploads, so this small accessory
-      // stays procedural and sits beside the custom console model.
-      const joystick = new THREE.Group();
-      joystick.position.set(.86, 0, .12);
-      const baseMat = new THREE.MeshStandardMaterial({ color: 0x17191b, roughness: .75 });
-      const shaftMat = new THREE.MeshStandardMaterial({ color: 0x34393b, roughness: .35, metalness: .5 });
-      const redMat = new THREE.MeshStandardMaterial({ color: 0xc72e25, roughness: .3 });
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(.20, .22, .10, 24), baseMat);
-      base.position.y = .05; base.castShadow = true; joystick.add(base);
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(.032, .045, .32, 16), shaftMat);
-      shaft.position.set(-.035, .25, 0); shaft.rotation.z = -.12; shaft.castShadow = true; joystick.add(shaft);
-      const ball = new THREE.Mesh(new THREE.SphereGeometry(.085, 18, 14), redMat);
-      ball.position.set(-.055, .43, 0); ball.castShadow = true; joystick.add(ball);
-      const button = new THREE.Mesh(new THREE.CylinderGeometry(.055, .06, .045, 18), redMat);
-      button.position.set(.12, .13, .08); joystick.add(button);
-      parent.add(joystick);
-    }
-    addSimpleJoystick(atari);
-
     let tvModelLoaded = false;
     let atariModelLoaded = false;
     const modelLoadPromise = Promise.all([
@@ -386,6 +376,10 @@
       loadBlockbenchOBJ('atari').then((model) => {
         atari.add(model);
         atariModelLoaded = true;
+      }),
+      loadBlockbenchOBJ('controller').then((model) => {
+        controller.add(model);
+        controllerModelLoaded = true;
       })
     ]).then(() => {
       modelsReady = true;
@@ -394,10 +388,8 @@
     }).catch((error) => {
       console.error('Could not load custom Blockbench models:', error);
       setStatus('Model loading failed · check assets folder');
-      toast('Could not load your 3D models. Check that assets/atari and assets/tv were uploaded.');
+      toast('Could not load a model. Check assets/tv, assets/atari, and assets/controller.');
     });
-
-    // The joystick accessory is attached to the custom Atari model above.
 
     // Add subtle room accents / soft backdrop platform shadow catcher.
     const rug = new THREE.Mesh(new THREE.PlaneGeometry(5.7, 4.0), new THREE.MeshStandardMaterial({ color: 0x56666d, roughness: 1, transparent: true, opacity: .35 }));
@@ -406,6 +398,7 @@
     // ---------- WebXR AR placement ----------
     const defaultTVPosition = new THREE.Vector3(0, .86, -.48);
     const defaultAtariPosition = new THREE.Vector3(-.95, .86, .55);
+    const defaultControllerPosition = new THREE.Vector3(-.68, .86, .55);
 
     const reticle = new THREE.Mesh(
       new THREE.RingGeometry(.075, .105, 32),
@@ -424,30 +417,47 @@
       activePlacement = mode;
       placeTVButton.classList.toggle('mode-selected', mode === 'tv');
       placeAtariButton.classList.toggle('mode-selected', mode === 'atari');
-      const label = mode === 'tv' ? 'TV' : 'Atari console';
+      placeControllerButton.classList.toggle('mode-selected', mode === 'controller');
+      const label = mode === 'tv' ? 'TV' : mode === 'atari' ? 'Atari console' : 'joystick';
       setStatus(`Aim at a surface · tap to place ${label}`, true);
-      helpText.textContent = `Point at a floor, desk, or other surface. Tap the screen to place the ${label}. You can switch between Place TV and Place Atari at any time.`;
+      helpText.textContent = `Point at a flat floor or tabletop. Tap to place the ${label}. You can switch between TV, Atari, and joystick placement at any time.`;
     }
 
+    const viewerPosition = new THREE.Vector3();
+    const worldUp = new THREE.Vector3(0, 1, 0);
     function placeSelectedModel() {
       if (!renderer.xr.isPresenting) return;
       if (!reticle.visible) {
         toast('No surface detected yet. Slowly point at a floor or tabletop.');
         return;
       }
-      const target = activePlacement === 'tv' ? tv : atari;
-      const loaded = activePlacement === 'tv' ? tvModelLoaded : atariModelLoaded;
+      const target = activePlacement === 'tv' ? tv : activePlacement === 'atari' ? atari : controller;
+      const loaded = activePlacement === 'tv' ? tvModelLoaded : activePlacement === 'atari' ? atariModelLoaded : controllerModelLoaded;
       if (!loaded) {
         toast('That model is still loading.');
         return;
       }
+
+      // The mockup screen face in the supplied TV OBJ points along local +Z.
+      // Hit-test surface yaw can vary by device, so keep furniture upright and
+      // rotate its front toward the phone instead of copying the reticle quaternion.
+      renderer.xr.getCamera().getWorldPosition(viewerPosition);
+      const towardViewer = new THREE.Vector3(
+        viewerPosition.x - reticle.position.x,
+        0,
+        viewerPosition.z - reticle.position.z
+      );
+      if (towardViewer.lengthSq() < 1e-5) towardViewer.set(0, 0, 1);
+      towardViewer.normalize();
+      const yaw = Math.atan2(towardViewer.x, towardViewer.z);
+
       target.position.copy(reticle.position);
-      target.quaternion.copy(reticle.quaternion);
+      target.quaternion.setFromAxisAngle(worldUp, yaw);
       target.visible = true;
       target.userData.placedInAR = true;
-      const label = activePlacement === 'tv' ? 'TV' : 'Atari console';
-      toast(`${label} placed!`);
-      setStatus(`${label} placed · choose the other model`, true);
+      const label = activePlacement === 'tv' ? 'TV' : activePlacement === 'atari' ? 'Atari console' : 'Joystick';
+      toast(`${label} placed facing you!`);
+      setStatus(`${label} placed · choose another model`, true);
     }
 
     async function startAR() {
@@ -473,13 +483,16 @@
         rug.visible = false;
         tv.visible = false;
         atari.visible = false;
+        controller.visible = false;
         tv.userData.placedInAR = false;
         atari.userData.placedInAR = false;
+        controller.userData.placedInAR = false;
         reticle.visible = false;
         document.body.classList.add('ar-active');
         enterARButton.textContent = 'Exit AR';
         placeTVButton.disabled = false;
         placeAtariButton.disabled = false;
+        placeControllerButton.disabled = false;
         setPlacementMode('tv');
 
         session.addEventListener('end', () => {
@@ -499,13 +512,18 @@
           atari.position.copy(defaultAtariPosition);
           atari.quaternion.setFromEuler(new THREE.Euler(0, -.08, 0));
           atari.visible = true;
+          controller.position.copy(defaultControllerPosition);
+          controller.quaternion.identity();
+          controller.visible = true;
           tv.userData.placedInAR = false;
           atari.userData.placedInAR = false;
+          controller.userData.placedInAR = false;
           document.body.classList.remove('ar-active');
           enterARButton.textContent = '◎ Enter AR';
           placeTVButton.disabled = true;
           placeAtariButton.disabled = true;
-          helpText.textContent = 'Preview: drag to orbit and scroll to zoom. On a compatible Android phone, tap Enter AR, point at a surface, then tap to place the selected model. The TV and Atari can be placed separately.';
+          placeControllerButton.disabled = true;
+          helpText.textContent = 'Preview: drag to orbit and scroll to zoom. On a compatible Android phone, tap Enter AR, point at a surface, then tap to place the selected model. Place the TV, Atari, and joystick independently.';
           setStatus('Preview mode · models reset', true);
         }, { once: true });
 
@@ -533,6 +551,7 @@
     });
     placeTVButton.addEventListener('click', () => setPlacementMode('tv'));
     placeAtariButton.addEventListener('click', () => setPlacementMode('atari'));
+    placeControllerButton.addEventListener('click', () => setPlacementMode('controller'));
 
     function resize() {
       const w = window.innerWidth, h = window.innerHeight;
