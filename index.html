@@ -1,115 +1,694 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#080d18">
-<meta name="description" content="Explore four-dimensional objects in augmented reality.">
-<title>4D Explorer</title>
-<style>
-:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#080d18;color:#edf3ff}
-*{box-sizing:border-box}
-html,body{margin:0;width:100%;min-height:100%;overflow-x:hidden}
-body{min-height:100vh;background:radial-gradient(ellipse at 50% 0%,#172744 0,#080d18 62%)}
-button{font:inherit;font-weight:700;border:1px solid #405474;border-radius:12px;padding:11px 14px;color:#edf3ff;background:#1a2941}
-button:disabled{opacity:.4}
-#app{position:relative;z-index:2;width:min(680px,100%);margin:auto;padding:22px 16px 36px;pointer-events:none}
-header,.controls{pointer-events:auto}
-header{margin:0 0 16px}
-.eyebrow{font-size:10px;letter-spacing:.15em;color:#91a8d0;font-weight:800}
-h1{font-size:clamp(32px,8vw,48px);line-height:1;margin:9px 0}
-header p{color:#aebbd2;margin:0;font-size:14px}
-.preview{height:180px;border:1px solid #2b3b59;border-radius:18px;background:linear-gradient(145deg,#15233b,#0b1220);display:grid;place-items:center;position:relative;overflow:hidden}
-.preview:before,.preview:after{content:"";position:absolute;border:1px solid #31476d;transform:rotate(30deg);width:210px;height:210px;border-radius:35px}
-.preview:after{transform:rotate(60deg);width:150px;height:150px}
-.preview-mark{font-size:58px;font-weight:900;color:#9dc2ff;text-shadow:0 0 28px #477bce;z-index:1}
-.preview-copy{position:absolute;bottom:13px;left:14px;display:grid;gap:3px;z-index:2}
-.preview-copy span{font-size:12px;color:#aebbd2}
-.controls{margin-top:14px;padding:15px;border:1px solid #344766;border-radius:17px;background:rgba(12,20,34,.94);backdrop-filter:blur(16px);box-shadow:0 12px 40px #0006}
-.primary{width:100%;background:#3979dc;border-color:#5794f1;color:white;font-size:16px}
-#status{font-size:12px;line-height:1.45;color:#c3d1e8;margin:10px 0;min-height:17px}
-label{display:flex;justify-content:space-between;gap:12px;margin:15px 0 7px;font-size:13px;font-weight:700}
-output{color:#9dc2ff;font-variant-numeric:tabular-nums}
-input[type=range]{width:100%;accent-color:#70a8ff}
-.actions{display:flex;gap:8px;margin-top:13px}
-.actions button{flex:1;font-size:13px;padding:10px 8px}
-.hint{font-size:11px;line-height:1.5;color:#98a9c4;margin:12px 0 0}
-#panelToggle{display:none;pointer-events:auto;position:fixed;z-index:5;right:14px;top:calc(12px + env(safe-area-inset-top));border-radius:999px;padding:9px 13px;background:rgba(8,15,28,.82);border-color:#7893ba;backdrop-filter:blur(12px);box-shadow:0 4px 18px #0006;font-size:12px}
-#panelClose{display:none}
-body.in-ar{background:transparent}
-body.in-ar #app{position:fixed;inset:0;width:100%;height:100%;padding:0;pointer-events:none}
-body.in-ar header,body.in-ar .preview{display:none}
-body.in-ar #panelToggle{display:block}
-body.in-ar .controls{position:absolute;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));margin:0;padding:14px;border-radius:16px;max-height:min(54vh,390px);overflow:auto;pointer-events:auto;transition:transform .2s ease,opacity .2s ease}
-body.in-ar .controls.collapsed{opacity:0;pointer-events:none;transform:translateY(18px)}
-body.in-ar #panelClose{display:block;position:absolute;right:10px;top:8px;padding:5px 9px;border:0;background:transparent;color:#aebbd2;font-size:19px}
-body.in-ar .controls:not(.collapsed) #startAR{display:none}
-body.in-ar .controls:not(.collapsed){padding-top:36px}
-@media(min-width:700px){body.in-ar .controls{left:auto;right:18px;bottom:18px;width:310px}}
-</style>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#171b20" />
+  <title>Virtual Atari — 3D Hardware Preview</title>
+  <style>
+    :root { color-scheme: dark; --panel: rgba(18,22,27,.9); --line: rgba(255,255,255,.12); --muted:#aab4bf; --accent:#f15a38; }
+    * { box-sizing:border-box; }
+    html,body { width:100%; height:100%; margin:0; overflow:hidden; background:#7f9baa; font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif; }
+    body { color:#f5f5f2; }
+    #scene { position:fixed; inset:0; display:block; width:100%; height:100%; touch-action:none; }
+    .topbar { position:fixed; left:18px; right:18px; top:16px; z-index:5; display:flex; align-items:center; justify-content:space-between; pointer-events:none; gap:12px; }
+    .brand,.status-pill,.panel,.icon-btn { border:1px solid var(--line); background:var(--panel); backdrop-filter:blur(14px); box-shadow:0 10px 30px rgba(0,0,0,.2); }
+    .brand { padding:11px 15px; border-radius:14px; display:flex; align-items:center; gap:12px; pointer-events:auto; }
+    .brand-mark { width:28px; height:28px; border-radius:8px; display:grid; place-items:center; font-weight:900; color:#171717; background:linear-gradient(135deg,#f6c858,#f15a38); }
+    .brand-title { font-size:13px; letter-spacing:.15em; font-weight:850; }
+    .brand-sub { margin-top:2px; color:var(--muted); font-size:10px; letter-spacing:.09em; }
+    .status-pill { padding:9px 12px; border-radius:999px; color:#d9e4e7; font-size:11px; letter-spacing:.04em; pointer-events:auto; max-width:48vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .status-dot { display:inline-block; width:7px; height:7px; background:#e2aa43; border-radius:50%; margin-right:7px; box-shadow:0 0 10px currentColor; }
+    .bottom-panel { position:fixed; left:18px; bottom:18px; z-index:5; width:min(440px,calc(100vw - 36px)); border-radius:17px; padding:14px; }
+    .panel-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+    .eyebrow { color:#e2b86f; font-size:9px; letter-spacing:.18em; text-transform:uppercase; font-weight:800; }
+    .panel-title { font-size:14px; font-weight:750; margin-top:3px; }
+    .button-row { display:flex; gap:8px; flex-wrap:wrap; }
+    .ar-row { margin-bottom:8px; }
+    .mode-selected { border-color:#f0c66b; background:#5a4930; color:#ffe4a2; }
+    body.ar-active .bottom-panel { background:rgba(14,18,22,.84); }
+    body.ar-active #help-text { color:#f0d69d; }
+    button { color:#f8f8f5; border:1px solid rgba(255,255,255,.17); border-radius:10px; padding:10px 12px; font:700 11px/1 system-ui,sans-serif; letter-spacing:.035em; background:#303840; cursor:pointer; transition:transform .15s,border-color .15s,background .15s; }
+    button:hover { border-color:rgba(255,255,255,.42); transform:translateY(-1px); background:#3b4650; }
+    button.primary { color:#1d1915; background:linear-gradient(135deg,#f4cb6a,#e89a4c); border-color:transparent; }
+    button.primary:hover { background:linear-gradient(135deg,#ffdc83,#f4a75c); }
+    button:disabled { opacity:.45; cursor:wait; transform:none; }
+    .hint { color:#aeb7bf; font-size:10px; line-height:1.45; margin-top:10px; }
+    .right-tools { position:fixed; right:18px; bottom:18px; z-index:5; display:flex; flex-direction:column; gap:8px; align-items:flex-end; }
+    .icon-btn { border-radius:12px; width:42px; height:42px; display:grid; place-items:center; cursor:pointer; font-size:16px; color:#edf1f3; }
+    .key-help { padding:9px 11px; border-radius:10px; color:#bec8ce; font-size:10px; }
+    .key { color:#fff; background:rgba(0,0,0,.3); border:1px solid rgba(255,255,255,.17); border-radius:5px; padding:2px 5px; margin:0 1px; }
+    #file-input { display:none; }
+    #engine-shell { position:fixed; left:-12000px; top:0; width:680px; min-height:460px; opacity:.001; pointer-events:none; z-index:-5; background:#111; overflow:hidden; }
+    #engine-shell #javatari-host { width:660px; margin:0 auto; }
+    #engine-shell #jt-bar, #engine-shell #jt-console-panel { display:none !important; }
+    #engine-shell.debug-visible { left:16px; bottom:16px; top:auto; width:min(680px,calc(100vw - 32px)); max-height:min(520px,calc(100vh - 32px)); opacity:1; pointer-events:auto; z-index:20; border:1px solid rgba(255,255,255,.2); border-radius:14px; box-shadow:0 15px 50px rgba(0,0,0,.6); overflow:auto; }
+    #engine-shell.debug-visible #javatari-host { width:100%; }
+    #engine-shell.debug-visible #jt-bar { display:block !important; }
+    #engine-shell.debug-visible #jt-console-panel { display:block !important; }
+    #engine-shell.debug-visible .debug-caption { display:block; }
+    .debug-caption { display:none; padding:9px 12px; font-size:10px; color:#e6c17c; background:#20252a; letter-spacing:.1em; text-transform:uppercase; }
+    .toast { position:fixed; top:76px; left:50%; transform:translateX(-50%); z-index:8; background:rgba(15,18,22,.92); border:1px solid var(--line); border-radius:10px; padding:10px 14px; font-size:11px; color:#f4f4ef; box-shadow:0 8px 25px rgba(0,0,0,.22); opacity:0; pointer-events:none; transition:opacity .2s; }
+    .toast.show { opacity:1; }
+    @media (max-width:640px) {
+      .topbar { top:10px; left:10px; right:10px; }
+      .brand { padding:9px 11px; gap:8px; }
+      .brand-sub { display:none; }
+      .status-pill { font-size:9px; padding:8px 10px; }
+      .bottom-panel { left:10px; bottom:10px; width:min(420px,calc(100vw - 20px)); padding:12px; }
+      .right-tools { right:10px; bottom:10px; }
+      .hint { max-width:280px; }
+      .key-help { display:none; }
+      #engine-shell.debug-visible { left:10px; bottom:10px; width:calc(100vw - 20px); max-height:55vh; }
+    }
+  </style>
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    } }
+  </script>
+  <!-- Javatari's official embedded build. Configuration below is applied before DOMContentLoaded. -->
+  <script src="https://cdn.jsdelivr.net/gh/ppeccin/javatari.js@f954960ddfbd8b8645de447bc7dc7a1eda066877/release/stable/5.0/embedded/javatari.js"></script>
+  <script>
+    window.Javatari = window.Javatari || {};
+    Javatari.SCREEN_ELEMENT_ID = "javatari-host";
+    Javatari.SCREEN_CONSOLE_PANEL_DISABLED = true;
+    Javatari.SCREEN_FULLSCREEN_MODE = -2;
+    Javatari.SCREEN_CONTROL_BAR = 0;
+    Javatari.SCREEN_DEFAULT_SCALE = 1;
+    Javatari.CARTRIDGE_SHOW_RECENT = false;
+    Javatari.AUTO_START = true;
+    Javatari.AUTO_POWER_ON_DELAY = 1200;
+    Javatari.TOUCH_MODE = 0;
+  </script>
 </head>
 <body>
-<main id="app">
-  <header>
-    <div class="eyebrow">FOUR-DIMENSIONAL AUGMENTED REALITY</div>
-    <h1>4D Explorer</h1>
-    <p>Place 4D cross-sections in your room.</p>
-  </header>
-  <section class="preview" id="preview">
-    <div class="preview-mark">4D</div>
-    <div class="preview-copy"><strong>AR Explorer</strong><span>Start AR and scan a horizontal surface.</span></div>
-  </section>
-  <button id="panelToggle" aria-expanded="true" type="button">Show controls</button>
-  <section class="controls" id="panel">
-    <button id="panelClose" type="button" aria-label="Hide controls">×</button>
-    <button id="startAR" class="primary" type="button">Start AR</button>
-    <p id="status" role="status">Checking WebXR support…</p>
-    <label for="rotation">Rotate through W <output id="rotationValue">0°</output></label>
-    <input id="rotation" type="range" min="-180" max="180" value="0" step="1">
-    <div class="actions">
-      <button id="spawn" type="button" disabled>Place another</button>
-      <button id="reset" type="button" disabled>Clear objects</button>
-    </div>
-    <p class="hint">Scan until the reticle appears on a table or floor, then tap to place a slice. Rotate in XW to change its cross-section.</p>
-  </section>
-</main>
+  <canvas id="scene"></canvas>
 
-<script id="module-sources" type="application/json">{"src/index.js": "export { Vector4 } from \"./math/Vector4.js\";\nexport { Matrix4 } from \"./math/Matrix4.js\";\nexport { Rotation4D } from \"./math/Rotation4D.js\";\nexport { Transform4D } from \"./math/Transform4D.js\";\n\nexport { Vertex4D } from \"./geometry/Vertex4D.js\";\nexport { Edge4D } from \"./geometry/Edge4D.js\";\nexport { Face4D } from \"./geometry/Face4D.js\";\nexport { Cell4D } from \"./geometry/Cell4D.js\";\nexport { Mesh4D } from \"./geometry/Mesh4D.js\";\nexport { Hypercube } from \"./geometry/Hypercube.js\";\n\nexport { Vector3 } from \"./projection/Vector3.js\";\nexport { Mesh3D } from \"./projection/Mesh3D.js\";\nexport { Projection4D } from \"./projection/Projection4D.js\";\nexport { CrossSection4D } from \"./projection/CrossSection4D.js\";\n\nexport { Texture2D } from \"./materials/Texture2D.js\";\nexport { Material4D } from \"./materials/Material4D.js\";\nexport { CanvasTextureRenderer } from \"./rendering/CanvasTextureRenderer.js\";\nexport { Texture3D } from \"./materials/Texture3D.js\";\nexport { VolumeTextureRenderer } from \"./rendering/VolumeTextureRenderer.js\";\n", "src/materials/Texture2D.js": "/**\n * An image texture used by polygonal surfaces in the engine.\n * `image` may be an HTMLImageElement, HTMLCanvasElement, ImageBitmap, or a\n * compatible object with width/height. Loading from a URL is browser-only.\n */\nexport class Texture2D {\n  constructor({\n    name = \"Texture\",\n    image = null,\n    url = null,\n    wrapS = \"repeat\",\n    wrapT = \"repeat\",\n    filter = \"linear\"\n  } = {}) {\n    this.name = name;\n    this.image = image;\n    this.url = url;\n    this.setWrap(wrapS, wrapT);\n    this.setFilter(filter);\n  }\n\n  static fromImage(image, options = {}) {\n    if (!image || !(image.width > 0) || !(image.height > 0)) {\n      throw new TypeError(\"Texture2D.fromImage expects an image with positive dimensions\");\n    }\n    return new Texture2D({ ...options, image });\n  }\n\n  static async load(url, options = {}) {\n    if (typeof Image === \"undefined\") {\n      throw new Error(\"Texture2D.load requires a browser environment with Image support\");\n    }\n    if (typeof url !== \"string\" || url.trim() === \"\") {\n      throw new TypeError(\"Texture URL must be a non-empty string\");\n    }\n\n    const image = new Image();\n    if (options.crossOrigin !== undefined) image.crossOrigin = options.crossOrigin;\n    else image.crossOrigin = \"anonymous\";\n\n    await new Promise((resolve, reject) => {\n      image.onload = resolve;\n      image.onerror = () => reject(new Error(`Failed to load texture: ${url}`));\n      image.src = url;\n    });\n\n    return new Texture2D({ ...options, image, url });\n  }\n\n  setWrap(wrapS = this.wrapS, wrapT = this.wrapT) {\n    const allowed = [\"repeat\", \"clamp\", \"mirror\"];\n    if (!allowed.includes(wrapS) || !allowed.includes(wrapT)) {\n      throw new RangeError(`Texture wrapping must be one of: ${allowed.join(\", \")}`);\n    }\n    this.wrapS = wrapS;\n    this.wrapT = wrapT;\n    return this;\n  }\n\n  setFilter(filter = this.filter) {\n    if (filter !== \"nearest\" && filter !== \"linear\") {\n      throw new RangeError(\"Texture filtering must be 'nearest' or 'linear'\");\n    }\n    this.filter = filter;\n    return this;\n  }\n\n  get width() { return this.image?.width ?? 0; }\n  get height() { return this.image?.height ?? 0; }\n  get loaded() { return Boolean(this.image && this.width > 0 && this.height > 0); }\n}\n", "src/materials/Texture3D.js": "const WRAP_MODES = new Set([\"repeat\", \"clamp\", \"mirror\"]);\nconst FILTER_MODES = new Set([\"nearest\", \"linear\"]);\n\nfunction validateDimension(value, name) {\n  if (!Number.isInteger(value) || value < 1) {\n    throw new RangeError(`Texture3D ${name} must be a positive integer`);\n  }\n}\n\nfunction wrapCoordinate(value, mode) {\n  if (mode === \"clamp\") return Math.max(0, Math.min(1, value));\n  if (mode === \"repeat\") return ((value % 1) + 1) % 1;\n  const t = ((value % 2) + 2) % 2;\n  return t <= 1 ? t : 2 - t;\n}\n\nfunction parseWrap(value, name) {\n  if (!WRAP_MODES.has(value)) throw new RangeError(`Texture3D ${name} wrapping must be repeat, clamp, or mirror`);\n  return value;\n}\n\n/**\n * A genuine three-dimensional RGBA texture volume.\n *\n * `data` is laid out as tightly packed RGBA8 voxels, with X changing fastest,\n * then Y, then Z. `sample(u,v,w)` returns normalized [r,g,b,a] channels.\n * Coordinates are dimensionless texture coordinates, not world positions.\n */\nexport class Texture3D {\n  constructor({\n    width,\n    height,\n    depth,\n    data,\n    name = \"Texture3D\",\n    wrapU = \"repeat\",\n    wrapV = \"repeat\",\n    wrapW = \"repeat\",\n    filter = \"linear\"\n  } = {}) {\n    validateDimension(width, \"width\");\n    validateDimension(height, \"height\");\n    validateDimension(depth, \"depth\");\n    const expectedLength = width * height * depth * 4;\n    if (!Number.isSafeInteger(expectedLength) || expectedLength > 268435456) {\n      throw new RangeError(\"Texture3D volume is too large (maximum 256 MiB of RGBA8 data)\");\n    }\n    if (!(data instanceof Uint8Array) && !(data instanceof Uint8ClampedArray)) {\n      throw new TypeError(\"Texture3D data must be a Uint8Array or Uint8ClampedArray\");\n    }\n    if (data.length !== expectedLength) {\n      throw new RangeError(`Texture3D data must contain ${expectedLength} RGBA bytes`);\n    }\n    if (!FILTER_MODES.has(filter)) throw new RangeError(\"Texture3D filtering must be nearest or linear\");\n\n    this.isTexture3D = true;\n    this.name = String(name);\n    this.width = width;\n    this.height = height;\n    this.depth = depth;\n    this.data = new Uint8Array(data);\n    this.wrapU = parseWrap(wrapU, \"U\");\n    this.wrapV = parseWrap(wrapV, \"V\");\n    this.wrapW = parseWrap(wrapW, \"W\");\n    this.filter = filter;\n  }\n\n  get loaded() { return true; }\n  get byteLength() { return this.data.byteLength; }\n\n  setWrap(u = this.wrapU, v = this.wrapV, w = this.wrapW) {\n    this.wrapU = parseWrap(u, \"U\");\n    this.wrapV = parseWrap(v, \"V\");\n    this.wrapW = parseWrap(w, \"W\");\n    return this;\n  }\n\n  setFilter(filter) {\n    if (!FILTER_MODES.has(filter)) throw new RangeError(\"Texture3D filtering must be nearest or linear\");\n    this.filter = filter;\n    return this;\n  }\n\n  #offset(x, y, z) { return ((z * this.height + y) * this.width + x) * 4; }\n\n  getVoxel(x, y, z) {\n    if (![x, y, z].every(Number.isInteger) || x < 0 || y < 0 || z < 0 ||\n        x >= this.width || y >= this.height || z >= this.depth) {\n      throw new RangeError(\"Texture3D voxel coordinates are out of bounds\");\n    }\n    const i = this.#offset(x, y, z);\n    return [this.data[i], this.data[i + 1], this.data[i + 2], this.data[i + 3]];\n  }\n\n  #sampleAxis(value, size, wrap) {\n    const coordinate = wrapCoordinate(value, wrap);\n    if (wrap === \"repeat\") {\n      // Match normalized GPU texture sampling: voxel centers are at\n      // (index + 0.5) / size, so filtering wraps cleanly across the seam.\n      const position = coordinate * size - 0.5;\n      const floor = Math.floor(position);\n      const firstRaw = floor;\n      const secondRaw = floor + 1;\n      const wrapIndex = index => ((index % size) + size) % size;\n      return { first: wrapIndex(firstRaw), second: wrapIndex(secondRaw), amount: position - floor };\n    }\n    const position = coordinate * (size - 1);\n    const first = Math.floor(position);\n    return { first, second: Math.min(size - 1, first + 1), amount: position - first };\n  }\n\n  #voxelNormalized(x, y, z) {\n    const i = this.#offset(x, y, z);\n    return [this.data[i] / 255, this.data[i + 1] / 255, this.data[i + 2] / 255, this.data[i + 3] / 255];\n  }\n\n  /** Sample the volume at normalized 3D coordinates. Returns [r,g,b,a] in 0..1. */\n  sample(u, v, w) {\n    if (![u, v, w].every(Number.isFinite)) throw new TypeError(\"Texture3D sample coordinates must be finite\");\n    const x = this.#sampleAxis(u, this.width, this.wrapU);\n    const y = this.#sampleAxis(v, this.height, this.wrapV);\n    const z = this.#sampleAxis(w, this.depth, this.wrapW);\n    const i000 = this.#offset(x.first, y.first, z.first);\n    const i100 = this.#offset(x.second, y.first, z.first);\n    const i010 = this.#offset(x.first, y.second, z.first);\n    const i110 = this.#offset(x.second, y.second, z.first);\n    const i001 = this.#offset(x.first, y.first, z.second);\n    const i101 = this.#offset(x.second, y.first, z.second);\n    const i011 = this.#offset(x.first, y.second, z.second);\n    const i111 = this.#offset(x.second, y.second, z.second);\n\n    if (this.filter === \"nearest\") {\n      const index = this.#offset(\n        x.amount < 0.5 ? x.first : x.second,\n        y.amount < 0.5 ? y.first : y.second,\n        z.amount < 0.5 ? z.first : z.second\n      );\n      return [this.data[index] / 255, this.data[index + 1] / 255, this.data[index + 2] / 255, this.data[index + 3] / 255];\n    }\n\n    const tx = x.amount, ty = y.amount, tz = z.amount;\n    const out = [0, 0, 0, 0];\n    for (let channel = 0; channel < 4; channel++) {\n      const c000 = this.data[i000 + channel] / 255;\n      const c100 = this.data[i100 + channel] / 255;\n      const c010 = this.data[i010 + channel] / 255;\n      const c110 = this.data[i110 + channel] / 255;\n      const c001 = this.data[i001 + channel] / 255;\n      const c101 = this.data[i101 + channel] / 255;\n      const c011 = this.data[i011 + channel] / 255;\n      const c111 = this.data[i111 + channel] / 255;\n      const c00 = c000 * (1 - tx) + c100 * tx;\n      const c10 = c010 * (1 - tx) + c110 * tx;\n      const c01 = c001 * (1 - tx) + c101 * tx;\n      const c11 = c011 * (1 - tx) + c111 * tx;\n      const c0 = c00 * (1 - ty) + c10 * ty;\n      const c1 = c01 * (1 - ty) + c11 * ty;\n      out[channel] = c0 * (1 - tz) + c1 * tz;\n    }\n    return out;\n  }\n\n  clone() {\n    return new Texture3D({\n      width: this.width, height: this.height, depth: this.depth,\n      data: this.data, name: this.name,\n      wrapU: this.wrapU, wrapV: this.wrapV, wrapW: this.wrapW,\n      filter: this.filter\n    });\n  }\n\n  /** Build a texture volume from a callback returning RGBA byte channels. */\n  static fromFunction(width, height, depth, callback, options = {}) {\n    validateDimension(width, \"width\");\n    validateDimension(height, \"height\");\n    validateDimension(depth, \"depth\");\n    if (typeof callback !== \"function\") throw new TypeError(\"Texture3D.fromFunction requires a callback\");\n    const data = new Uint8Array(width * height * depth * 4);\n    for (let z = 0; z < depth; z++) {\n      for (let y = 0; y < height; y++) {\n        for (let x = 0; x < width; x++) {\n          const u = width === 1 ? 0 : x / (width - 1);\n          const v = height === 1 ? 0 : y / (height - 1);\n          const w = depth === 1 ? 0 : z / (depth - 1);\n          const rgba = callback(x, y, z, u, v, w);\n          if (!Array.isArray(rgba) || (rgba.length !== 3 && rgba.length !== 4) || !rgba.every(Number.isFinite)) {\n            throw new TypeError(`Texture3D callback must return RGB or RGBA byte channels at (${x}, ${y}, ${z})`);\n          }\n          const offset = ((z * height + y) * width + x) * 4;\n          data[offset] = Math.round(Math.max(0, Math.min(255, rgba[0])));\n          data[offset + 1] = Math.round(Math.max(0, Math.min(255, rgba[1])));\n          data[offset + 2] = Math.round(Math.max(0, Math.min(255, rgba[2])));\n          data[offset + 3] = Math.round(Math.max(0, Math.min(255, rgba[3] ?? 255)));\n        }\n      }\n    }\n    return new Texture3D({ width, height, depth, data, ...options });\n  }\n\n  static createChecker(size = 32, { cells = 6, colorA = [37, 69, 104], colorB = [110, 175, 194], ...options } = {}) {\n    return Texture3D.fromFunction(size, size, size, (_x, _y, _z, u, v, w) => {\n      const parity = (Math.floor(u * cells) + Math.floor(v * cells) + Math.floor(w * cells)) & 1;\n      return parity ? colorA : colorB;\n    }, { name: \"3D Checker Volume\", ...options });\n  }\n\n  static createBands(size = 32, { bands = 8, colorA = [25, 45, 68], colorB = [237, 163, 92], ...options } = {}) {\n    return Texture3D.fromFunction(size, size, size, (_x, _y, _z, u, v, w) => {\n      const value = Math.floor((u + v + w) * bands) % 2;\n      return value ? colorA : colorB;\n    }, { name: \"3D Diagonal Bands\", ...options });\n  }\n\n  static createNoise(size = 32, { seed = 1337, ...options } = {}) {\n    const hash = (x, y, z) => {\n      let n = Math.imul(x + seed, 0x1f123bb5) ^ Math.imul(y + seed * 3, 0x5f356495) ^ Math.imul(z + seed * 7, 0x6c8e9cf5);\n      n = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d);\n      n = Math.imul(n ^ (n >>> 12), 0x297a2d39);\n      return ((n ^ (n >>> 15)) >>> 0) / 4294967295;\n    };\n    return Texture3D.fromFunction(size, size, size, (x, y, z) => {\n      const n = Math.round(65 + hash(x, y, z) * 150);\n      return [Math.round(n * 0.68), n, Math.min(255, n + 22), 255];\n    }, { name: \"3D Noise Volume\", ...options });\n  }\n\n  /**\n   * Create a volume by stacking same-sized browser image elements/canvases.\n   * The first image becomes Z=0. This is a stack of 2D slices forming 3D data.\n   */\n  static fromImageSlices(images, options = {}) {\n    if (!Array.isArray(images) || images.length < 2) {\n      throw new TypeError(\"Texture3D.fromImageSlices requires at least two image slices\");\n    }\n    if (typeof document === \"undefined\") throw new Error(\"Image slice loading requires a browser document\");\n    const width = images[0]?.naturalWidth || images[0]?.videoWidth || images[0]?.width;\n    const height = images[0]?.naturalHeight || images[0]?.videoHeight || images[0]?.height;\n    if (!width || !height) throw new RangeError(\"Texture3D image slices must have positive dimensions\");\n    const canvas = document.createElement(\"canvas\");\n    canvas.width = width;\n    canvas.height = height;\n    const context = canvas.getContext(\"2d\", { willReadFrequently: true });\n    if (!context) throw new Error(\"Could not create a 2D canvas to read image slices\");\n    const data = new Uint8Array(width * height * images.length * 4);\n    images.forEach((image, z) => {\n      const imageWidth = image?.naturalWidth || image?.videoWidth || image?.width;\n      const imageHeight = image?.naturalHeight || image?.videoHeight || image?.height;\n      if (imageWidth !== width || imageHeight !== height) {\n        throw new RangeError(\"All Texture3D image slices must have identical dimensions\");\n      }\n      context.clearRect(0, 0, width, height);\n      context.drawImage(image, 0, 0);\n      const slice = context.getImageData(0, 0, width, height).data;\n      data.set(slice, z * width * height * 4);\n    });\n    return new Texture3D({ width, height, depth: images.length, data, name: \"Image Slice Volume\", ...options });\n  }\n\n  /** Upload the RGBA8 volume to a WebGL2 TEXTURE_3D object. */\n  uploadWebGL2(gl) {\n    if (!gl || typeof gl.texImage3D !== \"function\" || !gl.TEXTURE_3D) {\n      throw new TypeError(\"Texture3D.uploadWebGL2 requires a WebGL2RenderingContext\");\n    }\n    const texture = gl.createTexture();\n    if (!texture) throw new Error(\"WebGL2 could not allocate a 3D texture\");\n    gl.bindTexture(gl.TEXTURE_3D, texture);\n    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);\n    const wrap = mode => mode === \"clamp\" ? gl.CLAMP_TO_EDGE : mode === \"mirror\" ? gl.MIRRORED_REPEAT : gl.REPEAT;\n    const filtering = this.filter === \"nearest\" ? gl.NEAREST : gl.LINEAR;\n    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, wrap(this.wrapU));\n    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, wrap(this.wrapV));\n    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, wrap(this.wrapW));\n    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, filtering);\n    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, filtering);\n    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, this.width, this.height, this.depth, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.data);\n    gl.bindTexture(gl.TEXTURE_3D, null);\n    return texture;\n  }\n}\n", "src/materials/Material4D.js": "/** A 4D hypersurface material. Its texture is a genuine 3D volume field. */\nexport class Material4D {\n  constructor({\n    name = \"Material\",\n    color = \"#9bbcff\",\n    texture3D = null,\n    texture = null,\n    opacity = 1,\n    roughness = 1,\n    metallic = 0\n  } = {}) {\n    this.name = name;\n    this.color = color;\n    this.texture3D = null;\n    this.setTexture3D(texture3D ?? texture);\n    this.setOpacity(opacity);\n    this.setRoughness(roughness);\n    this.setMetallic(metallic);\n  }\n\n  // Backwards-compatible property name; the assigned value must now be 3D.\n  get texture() { return this.texture3D; }\n  set texture(value) { this.setTexture3D(value); }\n\n  setOpacity(value) {\n    if (!Number.isFinite(value) || value < 0 || value > 1) throw new RangeError(\"Material opacity must be between 0 and 1\");\n    this.opacity = value;\n    return this;\n  }\n\n  setRoughness(value) {\n    if (!Number.isFinite(value) || value < 0 || value > 1) throw new RangeError(\"Material roughness must be between 0 and 1\");\n    this.roughness = value;\n    return this;\n  }\n\n  setMetallic(value) {\n    if (!Number.isFinite(value) || value < 0 || value > 1) throw new RangeError(\"Material metallic must be between 0 and 1\");\n    this.metallic = value;\n    return this;\n  }\n\n  setTexture3D(texture) {\n    if (texture !== null && (!texture || texture.isTexture3D !== true || typeof texture.sample !== \"function\" ||\n        !Number.isInteger(texture.width) || !Number.isInteger(texture.height) || !Number.isInteger(texture.depth))) {\n      throw new TypeError(\"Material4D texture must be a Texture3D volume or null\");\n    }\n    this.texture3D = texture;\n    return this;\n  }\n\n  setTexture(texture) { return this.setTexture3D(texture); }\n}\n", "src/geometry/Hypercube.js": "import { Vector4 } from \"../math/Vector4.js\";\nimport { Mesh4D } from \"./Mesh4D.js\";\n\n/** Generate a tesseract (4D hypercube) centered at the origin. */\nexport class Hypercube {\n  static create(size = 2, { materials = [] } = {}) {\n    if (!(size > 0) || !Number.isFinite(size)) throw new RangeError(\"Hypercube size must be a positive finite number\");\n    const half = size / 2;\n    const vertices = [];\n\n    // Bit order maps to x, y, z, w. Each bit selects -half or +half.\n    for (let mask = 0; mask < 16; mask++) {\n      vertices.push(new Vector4(\n        mask & 1 ? half : -half,\n        mask & 2 ? half : -half,\n        mask & 4 ? half : -half,\n        mask & 8 ? half : -half\n      ));\n    }\n\n    const edges = [];\n    for (let i = 0; i < 16; i++) {\n      for (let axis = 0; axis < 4; axis++) {\n        const j = i ^ (1 << axis);\n        if (i < j) edges.push([i, j]);\n      }\n    }\n\n    // Each square face varies along two axes while the other two are fixed.\n    const faces = [];\n    const faceLookup = new Map();\n    for (let axisA = 0; axisA < 4; axisA++) {\n      for (let axisB = axisA + 1; axisB < 4; axisB++) {\n        const fixedAxes = [0, 1, 2, 3].filter(a => a !== axisA && a !== axisB);\n        for (let fixedBits = 0; fixedBits < 4; fixedBits++) {\n          let base = 0;\n          fixedAxes.forEach((axis, index) => {\n            if (fixedBits & (1 << index)) base |= 1 << axis;\n          });\n          const loop = [base, base | (1 << axisA), base | (1 << axisA) | (1 << axisB), base | (1 << axisB)];\n          const key = [...loop].sort((a, b) => a - b).join(\",\");\n          faceLookup.set(key, faces.length);\n          faces.push(loop);\n        }\n      }\n    }\n\n    // Each cubic cell fixes one coordinate (one of 4 axes, either sign).\n    const cells = [];\n    for (let fixedAxis = 0; fixedAxis < 4; fixedAxis++) {\n      for (let sign = 0; sign < 2; sign++) {\n        const fixedBit = 1 << fixedAxis;\n        const required = sign ? fixedBit : 0;\n        const cellFaceIndices = [];\n        for (let faceIndex = 0; faceIndex < faces.length; faceIndex++) {\n          const face = faces[faceIndex];\n          if (face.every(vertexIndex => (vertexIndex & fixedBit) === required)) {\n            cellFaceIndices.push(faceIndex);\n          }\n        }\n        cells.push(cellFaceIndices);\n      }\n    }\n\n    return new Mesh4D({ vertices, edges, faces, cells, materials });\n  }\n}\n", "src/geometry/Mesh4D.js": "import { Vector4 } from \"../math/Vector4.js\";\nimport { Vertex4D } from \"./Vertex4D.js\";\nimport { Edge4D } from \"./Edge4D.js\";\nimport { Face4D } from \"./Face4D.js\";\nimport { Cell4D } from \"./Cell4D.js\";\n\n/**\n * Indexed 4D boundary mesh. Faces are 2D polygons; cells are 3D volumes.\n * Each 3D cell owns a separate mapping of its vertices into texture U/V/W.\n */\nexport class Mesh4D {\n  constructor({ vertices = [], edges = [], faces = [], cells = [], materials = [] } = {}) {\n    this.vertices = vertices.map(v => v instanceof Vertex4D ? v.clone() : new Vertex4D(Vector4.from(v)));\n    this.edges = edges.map(e => e instanceof Edge4D ? e.clone() : new Edge4D(e[0], e[1]));\n    this.faces = faces.map(f => f instanceof Face4D ? f.clone() : new Face4D(f));\n    this.materials = [...materials];\n    this.cells = cells.map(c => c instanceof Cell4D ? c.clone() : (Array.isArray(c) ? new Cell4D(c) : new Cell4D(c.faces, c)));\n\n    for (const face of this.faces) {\n      if (face.vertices.some(index => index >= this.vertices.length)) throw new RangeError(\"Face references a missing vertex\");\n      // Legacy 2D face UVs remain available for imported/older assets, but the\n      // primary 4D surface texture mapping is cell-local 3D coordinates.\n      if (face.uvs === null) face.generatePlanarUVs(this.vertices.map(vertex => vertex.position));\n    }\n\n    const positions = this.vertices.map(vertex => vertex.position);\n    for (const cell of this.cells) {\n      if (cell.faces.some(index => index >= this.faces.length)) throw new RangeError(\"Cell references a missing face\");\n      const vertexIndices = [...new Set(cell.faces.flatMap(faceIndex => this.faces[faceIndex].vertices))];\n      if (vertexIndices.length < 4) throw new RangeError(\"A 3D Cell4D must contain at least four unique vertices\");\n      if (Object.keys(cell.textureCoordinates).length === 0) cell.generateTextureCoordinates(vertexIndices, positions);\n    }\n    this.validate();\n  }\n\n  validate() {\n    const vertexCount = this.vertices.length;\n    const faceCount = this.faces.length;\n    for (const edge of this.edges) {\n      if (edge.a >= vertexCount || edge.b >= vertexCount) throw new RangeError(\"Edge references a missing vertex\");\n    }\n    for (const face of this.faces) {\n      if (face.vertices.some(i => i >= vertexCount)) throw new RangeError(\"Face references a missing vertex\");\n      if (face.uvs && face.uvs.length !== face.vertices.length) throw new RangeError(\"Face UV count must match its vertex count\");\n      if (this.materials.length && face.materialIndex >= this.materials.length) throw new RangeError(\"Face references a missing material\");\n    }\n    for (const cell of this.cells) {\n      if (cell.faces.some(i => i >= faceCount)) throw new RangeError(\"Cell references a missing face\");\n      if (this.materials.length && cell.materialIndex >= this.materials.length) throw new RangeError(\"Cell references a missing material\");\n      const cellVertexIndices = new Set(cell.faces.flatMap(faceIndex => this.faces[faceIndex].vertices));\n      for (const [rawIndex, uvw] of Object.entries(cell.textureCoordinates)) {\n        const index = Number(rawIndex);\n        if (!Number.isInteger(index) || !cellVertexIndices.has(index)) throw new RangeError(\"Cell texture coordinates reference a vertex outside that cell\");\n        if (!Array.isArray(uvw) || uvw.length !== 3 || !uvw.every(Number.isFinite)) {\n          throw new RangeError(\"Cell texture coordinates must be finite [u, v, w] triples\");\n        }\n      }\n      for (const index of cellVertexIndices) {\n        if (!cell.getTextureCoordinate(index)) throw new RangeError(`Cell is missing 3D texture coordinates for vertex ${index}`);\n      }\n    }\n    return true;\n  }\n\n  get counts() {\n    return { vertices: this.vertices.length, edges: this.edges.length, faces: this.faces.length, cells: this.cells.length };\n  }\n\n  getTransformedVertices(transform) {\n    return this.vertices.map(vertex => transform.transformPoint(vertex.position));\n  }\n\n  clone() {\n    return new Mesh4D({ vertices: this.vertices, edges: this.edges, faces: this.faces, cells: this.cells, materials: this.materials });\n  }\n}\n", "src/geometry/Face4D.js": "/** A polygonal 2-face, represented by an ordered loop of vertex indices. */\nexport class Face4D {\n  constructor(vertices, { uvs = null, materialIndex = 0 } = {}) {\n    if (!Array.isArray(vertices) || vertices.length < 3 || vertices.some(i => !Number.isInteger(i) || i < 0)) {\n      throw new TypeError(\"Face4D requires an array of at least three non-negative integer vertex indices\");\n    }\n    if (new Set(vertices).size !== vertices.length) throw new RangeError(\"Face4D cannot repeat a vertex\");\n    if (!Number.isInteger(materialIndex) || materialIndex < 0) throw new RangeError(\"Face materialIndex must be a non-negative integer\");\n    this.vertices = [...vertices];\n    this.materialIndex = materialIndex;\n    this.uvs = null;\n    if (uvs !== null) this.setUVs(uvs);\n  }\n\n  setUVs(uvs) {\n    if (!Array.isArray(uvs) || uvs.length !== this.vertices.length || uvs.some(uv =>\n      !Array.isArray(uv) || uv.length !== 2 || !uv.every(Number.isFinite))) {\n      throw new TypeError(\"Face4D UVs must contain one [u, v] pair per face vertex\");\n    }\n    this.uvs = uvs.map(([u, v]) => [u, v]);\n    return this;\n  }\n\n  /** Generate stable planar UVs from the face's 4D vertex positions. */\n  generatePlanarUVs(vertexPositions) {\n    const points = this.vertices.map(index => vertexPositions[index]);\n    if (points.some(point => !point || ![point.x, point.y, point.z, point.w].every(Number.isFinite))) {\n      throw new TypeError(\"Cannot generate UVs: face references an invalid 4D position\");\n    }\n\n    const origin = points[0];\n    let uAxis = null;\n    for (let i = 1; i < points.length; i++) {\n      const candidate = points[i].subtract(origin);\n      if (candidate.length() > 1e-10) { uAxis = candidate.normalized(); break; }\n    }\n    if (!uAxis) throw new RangeError(\"Cannot generate UVs for a face with coincident vertices\");\n\n    let vAxis = null;\n    for (let i = 1; i < points.length; i++) {\n      const delta = points[i].subtract(origin);\n      const orthogonal = delta.subtract(uAxis.multiplyScalar(delta.dot(uAxis)));\n      if (orthogonal.length() > 1e-10) { vAxis = orthogonal.normalized(); break; }\n    }\n    if (!vAxis) throw new RangeError(\"Cannot generate UVs for a degenerate face\");\n\n    const coordinates = points.map(point => {\n      const delta = point.subtract(origin);\n      return [delta.dot(uAxis), delta.dot(vAxis)];\n    });\n    const minU = Math.min(...coordinates.map(uv => uv[0]));\n    const maxU = Math.max(...coordinates.map(uv => uv[0]));\n    const minV = Math.min(...coordinates.map(uv => uv[1]));\n    const maxV = Math.max(...coordinates.map(uv => uv[1]));\n    const spanU = maxU - minU || 1;\n    const spanV = maxV - minV || 1;\n    return this.setUVs(coordinates.map(([u, v]) => [(u - minU) / spanU, (v - minV) / spanV]));\n  }\n\n  clone() {\n    return new Face4D(this.vertices, { uvs: this.uvs, materialIndex: this.materialIndex });\n  }\n}\n", "src/geometry/Vertex4D.js": "import { Vector4 } from \"../math/Vector4.js\";\n\n/** A vertex in 4D object-local space. */\nexport class Vertex4D {\n  constructor(x = 0, y = 0, z = 0, w = 0) {\n    this.position = x instanceof Vector4 ? x.clone() : new Vector4(x, y, z, w);\n  }\n  clone() { return new Vertex4D(this.position); }\n}\n", "src/geometry/Edge4D.js": "/** An undirected edge connecting two vertex indices in a Mesh4D. */\nexport class Edge4D {\n  constructor(a, b) {\n    if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a === b) {\n      throw new RangeError(\"Edge4D requires two different non-negative integer vertex indices\");\n    }\n    this.a = Math.min(a, b);\n    this.b = Math.max(a, b);\n  }\n  clone() { return new Edge4D(this.a, this.b); }\n}\n", "src/geometry/Cell4D.js": "/**\n * A 3D boundary cell made from indices into a Mesh4D's faces array.\n * Every cell owns its own 3D texture coordinate for each of its vertices:\n * a shared geometric vertex can have different texture coordinates in\n * different incident cells.\n */\nexport class Cell4D {\n  constructor(faces, { materialIndex = 0, textureCoordinates = null } = {}) {\n    if (!Array.isArray(faces) || faces.length < 4 || faces.some(i => !Number.isInteger(i) || i < 0)) {\n      throw new TypeError(\"Cell4D requires an array of at least four non-negative integer face indices\");\n    }\n    if (new Set(faces).size !== faces.length) throw new RangeError(\"Cell4D cannot repeat a face\");\n    if (!Number.isInteger(materialIndex) || materialIndex < 0) throw new RangeError(\"Cell materialIndex must be a non-negative integer\");\n    this.faces = [...faces];\n    this.materialIndex = materialIndex;\n    this.textureCoordinates = {};\n    if (textureCoordinates !== null) this.setTextureCoordinates(textureCoordinates);\n  }\n\n  setTextureCoordinates(coordinates) {\n    const entries = coordinates instanceof Map ? [...coordinates.entries()] : Object.entries(coordinates);\n    const next = {};\n    for (const [rawIndex, uvw] of entries) {\n      const index = Number(rawIndex);\n      if (!Number.isInteger(index) || index < 0 || !Array.isArray(uvw) || uvw.length !== 3 || !uvw.every(Number.isFinite)) {\n        throw new TypeError(\"Cell4D texture coordinates must map vertex indices to finite [u, v, w] triples\");\n      }\n      next[index] = [...uvw];\n    }\n    this.textureCoordinates = next;\n    return this;\n  }\n\n  setTextureCoordinate(vertexIndex, uvw) {\n    if (!Number.isInteger(vertexIndex) || vertexIndex < 0 || !Array.isArray(uvw) || uvw.length !== 3 || !uvw.every(Number.isFinite)) {\n      throw new TypeError(\"Cell4D texture coordinate must be a finite [u, v, w] triple for a valid vertex index\");\n    }\n    this.textureCoordinates[vertexIndex] = [...uvw];\n    return this;\n  }\n\n  getTextureCoordinate(vertexIndex) {\n    const value = this.textureCoordinates[vertexIndex];\n    return value ? [...value] : null;\n  }\n\n  /**\n   * Generate a cell-local 3D coordinate map using a Gram-Schmidt basis for\n   * the cell's affine 3-space in 4D. Each axis is normalized independently.\n   */\n  generateTextureCoordinates(vertexIndices, vertexPositions) {\n    if (!Array.isArray(vertexIndices) || vertexIndices.length < 4) {\n      throw new RangeError(\"A 3D Cell4D needs at least four unique vertices for automatic 3D coordinates\");\n    }\n    const origin = vertexPositions[vertexIndices[0]];\n    if (!origin) throw new RangeError(\"Cell4D references a missing vertex while generating texture coordinates\");\n    const basis = [];\n    for (const index of vertexIndices.slice(1)) {\n      const point = vertexPositions[index];\n      if (!point) throw new RangeError(\"Cell4D references a missing vertex while generating texture coordinates\");\n      let candidate = point.subtract(origin);\n      for (const axis of basis) candidate = candidate.subtract(axis.multiplyScalar(candidate.dot(axis)));\n      if (candidate.length() > 1e-10) basis.push(candidate.normalized());\n      if (basis.length === 3) break;\n    }\n    if (basis.length !== 3) throw new RangeError(\"Cannot generate 3D texture coordinates for a degenerate cell\");\n\n    const projected = vertexIndices.map(index => {\n      const delta = vertexPositions[index].subtract(origin);\n      return basis.map(axis => delta.dot(axis));\n    });\n    const mins = [0, 1, 2].map(axis => Math.min(...projected.map(point => point[axis])));\n    const maxs = [0, 1, 2].map(axis => Math.max(...projected.map(point => point[axis])));\n    const spans = mins.map((min, axis) => maxs[axis] - min || 1);\n    vertexIndices.forEach((index, i) => {\n      this.textureCoordinates[index] = projected[i].map((value, axis) => (value - mins[axis]) / spans[axis]);\n    });\n    return this;\n  }\n\n  clone() {\n    return new Cell4D(this.faces, { materialIndex: this.materialIndex, textureCoordinates: this.textureCoordinates });\n  }\n}\n", "src/rendering/VolumeTextureRenderer.js": "function parseTint(color) {\n  if (typeof color !== \"string\") return [1, 1, 1];\n  let value = color.trim();\n  if (value.startsWith(\"#\")) {\n    value = value.slice(1);\n    if (value.length === 3) value = value.split(\"\").map(c => c + c).join(\"\");\n    if (value.length === 6 && /^[0-9a-f]{6}$/i.test(value)) {\n      return [0, 2, 4].map(i => parseInt(value.slice(i, i + 2), 16) / 255);\n    }\n  }\n  const match = value.match(/^rgb\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\)$/i);\n  if (match) return match.slice(1).map(v => Number(v) / 255);\n  return [1, 1, 1];\n}\n\n/**\n * CPU reference renderer for 3D volume textures on 2D polygon faces.\n * It rasterizes each triangle, interpolates all three texture coordinates,\n * and samples the same 3D volume at every covered pixel. The interpolation is\n * perspective-correct when screen points include the `scale` from the camera.\n *\n * This is intentionally a reference/fallback path. Texture3D.uploadWebGL2()\n * provides a native WebGL2 TEXTURE_3D resource for a future GPU mesh renderer.\n */\nexport class VolumeTextureRenderer {\n  static drawFace(context, points, textureCoordinates3D, texture, { opacity = 1, color = \"#ffffff\", sampleStep = 2 } = {}) {\n    if (!context || !Array.isArray(points) || !Array.isArray(textureCoordinates3D) ||\n        points.length < 3 || points.length !== textureCoordinates3D.length ||\n        !texture?.isTexture3D || typeof texture.sample !== \"function\") return false;\n\n    for (let i = 1; i < points.length - 1; i++) {\n      this.#drawTriangle(\n        context,\n        [points[0], points[i], points[i + 1]],\n        [textureCoordinates3D[0], textureCoordinates3D[i], textureCoordinates3D[i + 1]],\n        texture,\n        { opacity, tint: parseTint(color), sampleStep }\n      );\n    }\n    return true;\n  }\n\n  static #drawTriangle(context, points, coordinates, texture, { opacity, tint, sampleStep }) {\n    const canvas = context.canvas;\n    const minX = Math.max(0, Math.floor(Math.min(...points.map(p => p.x))));\n    const minY = Math.max(0, Math.floor(Math.min(...points.map(p => p.y))));\n    const maxX = Math.min(canvas.width, Math.ceil(Math.max(...points.map(p => p.x))));\n    const maxY = Math.min(canvas.height, Math.ceil(Math.max(...points.map(p => p.y))));\n    const pixelWidth = maxX - minX;\n    const pixelHeight = maxY - minY;\n    if (pixelWidth <= 0 || pixelHeight <= 0) return;\n    const step = Math.max(1, Math.floor(sampleStep));\n    const width = Math.ceil(pixelWidth / step);\n    const height = Math.ceil(pixelHeight / step);\n\n    const [p0, p1, p2] = points;\n    const denominator = (p1.y - p2.y) * (p0.x - p2.x) + (p2.x - p1.x) * (p0.y - p2.y);\n    if (Math.abs(denominator) < 1e-10) return;\n\n    const imageData = context.createImageData(width, height);\n    const pixels = imageData.data;\n    const reciprocalW = points.map(p => Number.isFinite(p.scale) && p.scale > 0 ? p.scale : 1);\n\n    for (let py = 0; py < height; py++) {\n      for (let px = 0; px < width; px++) {\n        const x = minX + Math.min(pixelWidth - 0.5, px * step + step * 0.5);\n        const y = minY + Math.min(pixelHeight - 0.5, py * step + step * 0.5);\n        const a = ((p1.y - p2.y) * (x - p2.x) + (p2.x - p1.x) * (y - p2.y)) / denominator;\n        const b = ((p2.y - p0.y) * (x - p2.x) + (p0.x - p2.x) * (y - p2.y)) / denominator;\n        const c = 1 - a - b;\n        if (a < -1e-6 || b < -1e-6 || c < -1e-6) continue;\n\n        // Correct screen-space barycentrics for perspective projection.\n        const wa = a * reciprocalW[0];\n        const wb = b * reciprocalW[1];\n        const wc = c * reciprocalW[2];\n        const sum = wa + wb + wc;\n        if (sum <= 1e-12) continue;\n        const u = (coordinates[0][0] * wa + coordinates[1][0] * wb + coordinates[2][0] * wc) / sum;\n        const v = (coordinates[0][1] * wa + coordinates[1][1] * wb + coordinates[2][1] * wc) / sum;\n        const w = (coordinates[0][2] * wa + coordinates[1][2] * wb + coordinates[2][2] * wc) / sum;\n        const rgba = texture.sample(u, v, w);\n        const offset = (py * width + px) * 4;\n        pixels[offset] = Math.round(rgba[0] * tint[0] * 255);\n        pixels[offset + 1] = Math.round(rgba[1] * tint[1] * 255);\n        pixels[offset + 2] = Math.round(rgba[2] * tint[2] * 255);\n        pixels[offset + 3] = Math.round(rgba[3] * opacity * 255);\n      }\n    }\n\n    let scratch;\n    if (typeof OffscreenCanvas !== \"undefined\") scratch = new OffscreenCanvas(width, height);\n    else {\n      scratch = document.createElement(\"canvas\");\n      scratch.width = width;\n      scratch.height = height;\n    }\n    const scratchContext = scratch.getContext(\"2d\");\n    if (!scratchContext) return;\n    scratchContext.putImageData(imageData, 0, 0);\n\n    context.save();\n    context.beginPath();\n    context.moveTo(p0.x, p0.y);\n    context.lineTo(p1.x, p1.y);\n    context.lineTo(p2.x, p2.y);\n    context.closePath();\n    context.clip();\n    context.drawImage(scratch, minX, minY, pixelWidth, pixelHeight);\n    context.restore();\n  }\n}\n", "src/rendering/CanvasTextureRenderer.js": "/**\n * Canvas2D texture mapper for polygon faces.\n * It triangulates each face and maps the image into each triangle using an\n * affine transform. This is suitable for the engine's planar polygon faces;\n * later GPU renderers can replace this without changing the material/UV API.\n */\nexport class CanvasTextureRenderer {\n  static drawFace(context, points, uvs, texture, { opacity = 1 } = {}) {\n    if (!context || !Array.isArray(points) || !Array.isArray(uvs) || points.length < 3 ||\n        points.length !== uvs.length || !texture?.loaded) return false;\n\n    const region = this.#prepareRegion(texture, uvs);\n    if (!region) return false;\n\n    context.save();\n    context.globalAlpha *= opacity;\n    context.imageSmoothingEnabled = texture.filter !== \"nearest\";\n\n    // Triangle fan. UVs are face-local, so adjacent polygons can have clean seams.\n    for (let i = 1; i < points.length - 1; i++) {\n      const trianglePoints = [points[0], points[i], points[i + 1]];\n      const triangleUVs = [uvs[0], uvs[i], uvs[i + 1]];\n      this.#drawTriangle(context, trianglePoints, triangleUVs, region, texture);\n    }\n\n    context.restore();\n    return true;\n  }\n\n  static #prepareRegion(texture, uvs) {\n    const image = texture.image;\n    const width = image.width;\n    const height = image.height;\n    const minU = Math.min(...uvs.map(uv => uv[0]));\n    const maxU = Math.max(...uvs.map(uv => uv[0]));\n    const minV = Math.min(...uvs.map(uv => uv[1]));\n    const maxV = Math.max(...uvs.map(uv => uv[1]));\n\n    const uStart = texture.wrapS === \"clamp\" ? 0 : Math.floor(minU);\n    const uEnd = texture.wrapS === \"clamp\" ? 1 : Math.max(uStart + 1, Math.ceil(maxU));\n    const vStart = texture.wrapT === \"clamp\" ? 0 : Math.floor(minV);\n    const vEnd = texture.wrapT === \"clamp\" ? 1 : Math.max(vStart + 1, Math.ceil(maxV));\n    const columns = Math.max(1, uEnd - uStart);\n    const rows = Math.max(1, vEnd - vStart);\n\n    // Keep malformed/extreme UV ranges from allocating enormous canvases.\n    if (columns > 32 || rows > 32 || columns * rows > 256) return null;\n\n    const canvas = document.createElement(\"canvas\");\n    canvas.width = columns * width;\n    canvas.height = rows * height;\n    const ctx = canvas.getContext(\"2d\");\n    if (!ctx) return null;\n    ctx.imageSmoothingEnabled = texture.filter !== \"nearest\";\n\n    for (let tileU = uStart; tileU < uEnd; tileU++) {\n      for (let tileV = vStart; tileV < vEnd; tileV++) {\n        const x = (tileU - uStart) * width;\n        const y = (vEnd - 1 - tileV) * height;\n        const flipX = texture.wrapS === \"mirror\" && Math.abs(tileU % 2) === 1;\n        const flipY = texture.wrapT === \"mirror\" && Math.abs(tileV % 2) === 1;\n        ctx.save();\n        ctx.translate(x + (flipX ? width : 0), y + (flipY ? height : 0));\n        ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);\n        ctx.drawImage(image, 0, 0, width, height);\n        ctx.restore();\n      }\n    }\n\n    return {\n      canvas,\n      width,\n      height,\n      uStart,\n      vEnd,\n      wrapS: texture.wrapS,\n      wrapT: texture.wrapT\n    };\n  }\n\n  static #drawTriangle(context, points, uvs, region) {\n    const source = uvs.map(([u, v]) => {\n      const wrappedU = region.wrapS === \"clamp\" ? Math.max(0, Math.min(1, u)) : u;\n      const wrappedV = region.wrapT === \"clamp\" ? Math.max(0, Math.min(1, v)) : v;\n      return {\n        x: (wrappedU - region.uStart) * region.width,\n        y: (region.vEnd - wrappedV) * region.height\n      };\n    });\n\n    const [p0, p1, p2] = points;\n    const [s0, s1, s2] = source;\n    const determinant = s0.x * (s1.y - s2.y) + s1.x * (s2.y - s0.y) + s2.x * (s0.y - s1.y);\n    if (Math.abs(determinant) < 1e-10) return;\n\n    const a = (p0.x * (s1.y - s2.y) + p1.x * (s2.y - s0.y) + p2.x * (s0.y - s1.y)) / determinant;\n    const c = (p0.x * (s2.x - s1.x) + p1.x * (s0.x - s2.x) + p2.x * (s1.x - s0.x)) / determinant;\n    const e = (p0.x * (s1.x * s2.y - s2.x * s1.y) + p1.x * (s2.x * s0.y - s0.x * s2.y) + p2.x * (s0.x * s1.y - s1.x * s0.y)) / determinant;\n    const b = (p0.y * (s1.y - s2.y) + p1.y * (s2.y - s0.y) + p2.y * (s0.y - s1.y)) / determinant;\n    const d = (p0.y * (s2.x - s1.x) + p1.y * (s0.x - s2.x) + p2.y * (s1.x - s0.x)) / determinant;\n    const f = (p0.y * (s1.x * s2.y - s2.x * s1.y) + p1.y * (s2.x * s0.y - s0.x * s2.y) + p2.y * (s0.x * s1.y - s1.x * s0.y)) / determinant;\n\n    context.save();\n    context.beginPath();\n    context.moveTo(p0.x, p0.y);\n    context.lineTo(p1.x, p1.y);\n    context.lineTo(p2.x, p2.y);\n    context.closePath();\n    context.clip();\n    context.transform(a, b, c, d, e, f);\n    context.drawImage(region.canvas, 0, 0);\n    context.restore();\n  }\n}\n", "src/projection/Mesh3D.js": "import { Vector3 } from \"./Vector3.js\";\n\n/** A 3D geometry result, retaining per-face samples into source 3D volumes. */\nexport class Mesh3D {\n  constructor({\n    vertices = [], edges = [], faces = [], cells = [],\n    sourceVertexIndices = [], sourceFaceIndices = [], sourceCellIndices = [], faceSourceCellIndices = [],\n    vertexDepths = [], faceUVs = [], faceTextureCoordinates3D = [], faceMaterialIndices = [], materials = [],\n    projectionMode = \"perspective\", sourceMesh = null\n  } = {}) {\n    this.vertices = vertices.map(v => v instanceof Vector3 ? v.clone() : new Vector3(v.x, v.y, v.z));\n    this.edges = edges.map(edge => [...edge]);\n    this.faces = faces.map(face => [...face]);\n    this.cells = cells.map(cell => [...cell]);\n    this.sourceVertexIndices = [...sourceVertexIndices];\n    this.sourceFaceIndices = [...sourceFaceIndices];\n    this.sourceCellIndices = [...sourceCellIndices];\n    this.faceSourceCellIndices = [...faceSourceCellIndices];\n    this.vertexDepths = [...vertexDepths];\n    this.faceUVs = faceUVs.map(uvs => uvs === null ? null : uvs.map(([u, v]) => [u, v]));\n    this.faceTextureCoordinates3D = faceTextureCoordinates3D.map(coords => coords === null ? null : coords.map(uvw => [...uvw]));\n    this.faceMaterialIndices = faceMaterialIndices.length ? [...faceMaterialIndices] : faces.map(() => 0);\n    this.materials = [...materials];\n    this.projectionMode = projectionMode;\n    this.sourceMesh = sourceMesh;\n    this.validate();\n  }\n\n  validate() {\n    const vertexCount = this.vertices.length;\n    const faceCount = this.faces.length;\n    for (const edge of this.edges) {\n      if (edge.length !== 2 || edge.some(i => !Number.isInteger(i) || i < 0 || i >= vertexCount) || edge[0] === edge[1]) throw new RangeError(\"Mesh3D contains an invalid edge\");\n    }\n    for (const face of this.faces) {\n      if (face.length < 3 || face.some(i => !Number.isInteger(i) || i < 0 || i >= vertexCount)) throw new RangeError(\"Mesh3D contains an invalid face\");\n    }\n    for (const cell of this.cells) {\n      if (cell.some(i => !Number.isInteger(i) || i < 0 || i >= faceCount)) throw new RangeError(\"Mesh3D contains an invalid cell\");\n    }\n    if (this.sourceVertexIndices.length !== vertexCount || this.vertexDepths.length !== vertexCount) throw new RangeError(\"Mesh3D vertex metadata must match its vertex count\");\n    if (this.faceSourceCellIndices.length !== 0 && this.faceSourceCellIndices.length !== this.faces.length) throw new RangeError(\"Mesh3D face-to-source-cell metadata must match its face count\");\n    if (this.faceUVs.length !== 0 && (this.faceUVs.length !== this.faces.length || this.faceUVs.some((uvs, i) =>\n      uvs !== null && (!Array.isArray(uvs) || uvs.length !== this.faces[i].length || uvs.some(uv => !Array.isArray(uv) || uv.length !== 2 || !uv.every(Number.isFinite)))))) {\n      throw new RangeError(\"Mesh3D face UV metadata must match each face vertex count\");\n    }\n    if (this.faceTextureCoordinates3D.length !== 0 && (this.faceTextureCoordinates3D.length !== this.faces.length || this.faceTextureCoordinates3D.some((coords, i) =>\n      coords !== null && (!Array.isArray(coords) || coords.length !== this.faces[i].length || coords.some(uvw => !Array.isArray(uvw) || uvw.length !== 3 || !uvw.every(Number.isFinite)))))) {\n      throw new RangeError(\"Mesh3D face 3D texture coordinates must match each face vertex count\");\n    }\n    if (this.faceMaterialIndices.length !== this.faces.length || this.faceMaterialIndices.some(index =>\n      !Number.isInteger(index) || index < 0 || (this.materials.length && index >= this.materials.length))) throw new RangeError(\"Mesh3D face material indices are invalid\");\n    return true;\n  }\n\n  get counts() {\n    return { vertices: this.vertices.length, edges: this.edges.length, faces: this.faces.length, cells: this.cells.length };\n  }\n}\n", "src/projection/CrossSection4D.js": "import { Vector4 } from \"../math/Vector4.js\";\nimport { Vector3 } from \"./Vector3.js\";\nimport { Mesh3D } from \"./Mesh3D.js\";\n\nconst AXES = { X: 0, Y: 1, Z: 2, W: 3 };\nconst CANONICAL = [new Vector4(1, 0, 0, 0), new Vector4(0, 1, 0, 0), new Vector4(0, 0, 1, 0), new Vector4(0, 0, 0, 1)];\nconst subtract = (a, b) => new Vector4(a.x - b.x, a.y - b.y, a.z - b.z, a.w - b.w);\nconst interpolate = (a, b, t) => new Vector4(\n  a.x + (b.x - a.x) * t,\n  a.y + (b.y - a.y) * t,\n  a.z + (b.z - a.z) * t,\n  a.w + (b.w - a.w) * t\n);\nconst interpolate3 = (a, b, t) => [0, 1, 2].map(i => a[i] + (b[i] - a[i]) * t);\nconst dot3 = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;\nconst cross3 = (a, b) => new Vector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);\nconst length3 = v => Math.sqrt(dot3(v, v));\nconst normalize3 = v => v.multiplyScalar(1 / length3(v));\n\nfunction buildPlaneBasis(normal) {\n  const basis = [];\n  for (const canonical of CANONICAL) {\n    let candidate = canonical.subtract(normal.multiplyScalar(canonical.dot(normal)));\n    for (const existing of basis) candidate = candidate.subtract(existing.multiplyScalar(candidate.dot(existing)));\n    const length = candidate.length();\n    if (length > 1e-8) basis.push(candidate.divideScalar(length));\n    if (basis.length === 3) break;\n  }\n  if (basis.length !== 3) throw new Error(\"Could not construct a 3D basis for the hyperplane\");\n  return basis;\n}\n\n/** Intersects a 4D boundary mesh with a 3D hyperplane. */\nexport class CrossSection4D {\n  constructor({ axis = \"W\", position = 0, origin = null, normal = null, epsilon = 1e-7 } = {}) {\n    if (!Number.isFinite(epsilon) || epsilon <= 0) throw new RangeError(\"Cross-section epsilon must be a positive finite number\");\n    this.epsilon = epsilon;\n    if (origin !== null || normal !== null) {\n      if (origin === null || normal === null) throw new TypeError(\"CrossSection4D requires both origin and normal for an arbitrary plane\");\n      this.setPlane(origin, normal);\n      this.axis = null;\n      this.position = null;\n    } else this.setAxisPlane(axis, position);\n  }\n\n  setAxisPlane(axis = \"W\", position = 0) {\n    const key = String(axis).toUpperCase();\n    if (!(key in AXES)) throw new RangeError(`Unknown hyperplane axis: ${axis}`);\n    if (!Number.isFinite(position)) throw new TypeError(\"Cross-section position must be finite\");\n    const coordinates = [0, 0, 0, 0];\n    coordinates[AXES[key]] = position;\n    this.origin = new Vector4(...coordinates);\n    this.normal = CANONICAL[AXES[key]].clone();\n    this.basis = buildPlaneBasis(this.normal);\n    this.axis = key;\n    this.position = position;\n    return this;\n  }\n\n  setPlane(origin, normal) {\n    const nextOrigin = Vector4.from(origin);\n    const nextNormal = Vector4.from(normal);\n    const magnitude = nextNormal.length();\n    if (magnitude <= 1e-12) throw new RangeError(\"Cross-section plane normal cannot be zero\");\n    this.origin = nextOrigin;\n    this.normal = nextNormal.divideScalar(magnitude);\n    this.basis = buildPlaneBasis(this.normal);\n    this.axis = null;\n    this.position = null;\n    return this;\n  }\n\n  setPosition(position) {\n    if (!this.axis) throw new Error(\"setPosition() is only available for axis-aligned cross-sections\");\n    return this.setAxisPlane(this.axis, position);\n  }\n\n  signedDistance(point) { return subtract(point, this.origin).dot(this.normal); }\n\n  toPlaneCoordinates(point) {\n    const relative = subtract(point, this.origin);\n    return new Vector3(relative.dot(this.basis[0]), relative.dot(this.basis[1]), relative.dot(this.basis[2]));\n  }\n\n  #addUniquePoint(points, entry) {\n    if (points.some(existing => existing.point.distanceTo(entry.point) <= this.epsilon * 4)) return;\n    points.push(entry);\n  }\n\n  #intersectCell(mesh4D, cell) {\n    const unique = [];\n    for (const faceIndex of cell.faces) {\n      const indices = mesh4D.faces[faceIndex].vertices;\n      for (let i = 0; i < indices.length; i++) {\n        const indexA = indices[i];\n        const indexB = indices[(i + 1) % indices.length];\n        const a = mesh4D.vertices[indexA].position;\n        const b = mesh4D.vertices[indexB].position;\n        const uvwA = cell.getTextureCoordinate(indexA);\n        const uvwB = cell.getTextureCoordinate(indexB);\n        const da = this.signedDistance(a);\n        const db = this.signedDistance(b);\n\n        if (Math.abs(da) <= this.epsilon) {\n          this.#addUniquePoint(unique, { point: a, textureCoordinate: uvwA });\n        }\n        if ((da < -this.epsilon && db > this.epsilon) || (da > this.epsilon && db < -this.epsilon)) {\n          const t = da / (da - db);\n          this.#addUniquePoint(unique, {\n            point: interpolate(a, b, t),\n            textureCoordinate: interpolate3(uvwA, uvwB, t)\n          });\n        }\n      }\n    }\n    return unique;\n  }\n\n  #orderPolygon(entries) {\n    const projected = entries.map(entry => this.toPlaneCoordinates(entry.point));\n    const center = projected.reduce((sum, p) => sum.add(p), new Vector3()).multiplyScalar(1 / projected.length);\n    let u = null;\n    for (const point of projected) {\n      const candidate = point.subtract(center);\n      if (candidate.length() > this.epsilon) { u = normalize3(candidate); break; }\n    }\n    if (!u) return [];\n    let normal = null;\n    for (let i = 0; i < projected.length && !normal; i++) {\n      for (let j = i + 1; j < projected.length; j++) {\n        const candidate = cross3(u, projected[j].subtract(center));\n        if (length3(candidate) > this.epsilon) { normal = normalize3(candidate); break; }\n      }\n    }\n    if (!normal) return [];\n    const v = normalize3(cross3(normal, u));\n    return entries.map((entry, index) => {\n      const relative = projected[index].subtract(center);\n      return { entry, angle: Math.atan2(dot3(relative, v), dot3(relative, u)) };\n    }).sort((a, b) => a.angle - b.angle).map(result => result.entry);\n  }\n\n  slice(mesh4D) {\n    if (!mesh4D || !Array.isArray(mesh4D.vertices) || !Array.isArray(mesh4D.faces) || !Array.isArray(mesh4D.cells)) {\n      throw new TypeError(\"CrossSection4D.slice expects a Mesh4D-like object\");\n    }\n\n    const vertices = [];\n    const faces = [];\n    const edges = [];\n    const faceSourceCellIndices = [];\n    const faceTextureCoordinates3D = [];\n    const faceMaterialIndices = [];\n    const vertexIndex = point => {\n      const projected = this.toPlaneCoordinates(point);\n      const existing = vertices.findIndex(v => v.distanceTo(projected) <= this.epsilon * 4);\n      if (existing >= 0) return existing;\n      vertices.push(projected);\n      return vertices.length - 1;\n    };\n    const edgeSet = new Set();\n    const faceSet = new Set();\n\n    const addPolygon = (entries, sourceCellIndex, materialIndex = 0) => {\n      if (entries.length < 3) return;\n      const ordered = this.#orderPolygon(entries);\n      if (ordered.length < 3) return;\n      const indices = ordered.map(entry => vertexIndex(entry.point));\n      if (new Set(indices).size < 3) return;\n      const faceKey = [...indices].sort((a, b) => a - b).join(\":\");\n      if (faceSet.has(faceKey)) return;\n      faceSet.add(faceKey);\n      faces.push(indices);\n      faceSourceCellIndices.push(sourceCellIndex);\n      faceTextureCoordinates3D.push(ordered.map(entry => [...entry.textureCoordinate]));\n      faceMaterialIndices.push(materialIndex);\n\n      for (let i = 0; i < indices.length; i++) {\n        const a = indices[i], b = indices[(i + 1) % indices.length];\n        const key = a < b ? `${a}:${b}` : `${b}:${a}`;\n        if (!edgeSet.has(key)) { edgeSet.add(key); edges.push(a < b ? [a, b] : [b, a]); }\n      }\n    };\n\n    mesh4D.cells.forEach((cell, cellIndex) => {\n      const cellVertexIndices = [...new Set(cell.faces.flatMap(faceIndex => mesh4D.faces[faceIndex].vertices))];\n      const cellVertices = cellVertexIndices.map(index => mesh4D.vertices[index].position);\n      if (cellVertices.length === 0) return;\n\n      // A whole 3D cell contained in the slice plane contributes its boundary.\n      if (cellVertices.every(point => Math.abs(this.signedDistance(point)) <= this.epsilon)) {\n        for (const faceIndex of cell.faces) {\n          const sourceFace = mesh4D.faces[faceIndex];\n          const entries = sourceFace.vertices.map(index => ({\n            point: mesh4D.vertices[index].position,\n            textureCoordinate: cell.getTextureCoordinate(index)\n          }));\n          addPolygon(entries, cellIndex, cell.materialIndex);\n        }\n        return;\n      }\n\n      const intersections = this.#intersectCell(mesh4D, cell);\n      if (intersections.length >= 3) addPolygon(intersections, cellIndex, cell.materialIndex);\n    });\n\n    const cells = faces.length >= 4 ? [faces.map((_, index) => index)] : [];\n    return new Mesh3D({\n      vertices, edges, faces, cells,\n      sourceVertexIndices: vertices.map(() => -1),\n      sourceFaceIndices: faces.map(() => -1),\n      sourceCellIndices: [],\n      faceSourceCellIndices,\n      faceTextureCoordinates3D,\n      faceMaterialIndices,\n      materials: mesh4D.materials ?? [],\n      vertexDepths: vertices.map(() => 0),\n      projectionMode: \"cross-section\",\n      sourceMesh: mesh4D\n    });\n  }\n\n  static slice(mesh4D, options = {}) { return new CrossSection4D(options).slice(mesh4D); }\n}\n", "src/projection/Projection4D.js": "import { Vector4 } from \"../math/Vector4.js\";\nimport { Vector3 } from \"./Vector3.js\";\nimport { Mesh3D } from \"./Mesh3D.js\";\n\n/**\n * Projects 4D points and meshes onto 3D space.\n *\n * Perspective mode uses a camera on the +W axis and the W=0 projection plane:\n *   scale = distance / (distance - w)\n *   (x3, y3, z3) = scale * (x4, y4, z4)\n *\n * Orthographic mode drops W without changing XYZ. The returned `depth` is the\n * original W coordinate, useful for sorting, shading, or debug visualization.\n */\nexport class Projection4D {\n  constructor({ mode = \"perspective\", distance = 5, near = 0.05 } = {}) {\n    this.setMode(mode);\n    this.setDistance(distance);\n    this.setNear(near);\n  }\n\n  setMode(mode) {\n    if (mode !== \"perspective\" && mode !== \"orthographic\") {\n      throw new RangeError(`Unsupported 4D projection mode: ${mode}`);\n    }\n    this.mode = mode;\n    return this;\n  }\n\n  setDistance(distance) {\n    if (!Number.isFinite(distance) || distance <= 0) {\n      throw new RangeError(\"Projection distance must be a positive finite number\");\n    }\n    this.distance = distance;\n    return this;\n  }\n\n  setNear(near) {\n    if (!Number.isFinite(near) || near <= 0) {\n      throw new RangeError(\"Projection near distance must be a positive finite number\");\n    }\n    this.near = near;\n    return this;\n  }\n\n  /** Returns null when a point is on/behind the perspective near plane. */\n  projectPoint(point) {\n    const p = point instanceof Vector4 ? point : Vector4.from(point);\n    if (this.mode === \"orthographic\") {\n      return { position: new Vector3(p.x, p.y, p.z), depth: p.w, scale: 1, visible: true };\n    }\n\n    const denominator = this.distance - p.w;\n    if (denominator <= this.near) return null;\n    const scale = this.distance / denominator;\n    return {\n      position: new Vector3(p.x * scale, p.y * scale, p.z * scale),\n      depth: p.w,\n      scale,\n      visible: true\n    };\n  }\n\n  /**\n   * Projects a Mesh4D into a compact Mesh3D.\n   * Elements containing vertices outside the perspective near plane are\n   * omitted rather than partially clipped. This keeps topology valid and\n   * predictable; geometric near-plane clipping can be added as a later feature.\n   */\n  projectMesh(mesh4D) {\n    if (!mesh4D || !Array.isArray(mesh4D.vertices) || !Array.isArray(mesh4D.edges) ||\n        !Array.isArray(mesh4D.faces) || !Array.isArray(mesh4D.cells)) {\n      throw new TypeError(\"Projection4D.projectMesh expects a Mesh4D-like object\");\n    }\n\n    const projectedVertices = [];\n    const sourceVertexIndices = [];\n    const vertexDepths = [];\n    const indexMap = new Array(mesh4D.vertices.length).fill(-1);\n\n    mesh4D.vertices.forEach((vertex, sourceIndex) => {\n      const result = this.projectPoint(vertex.position ?? vertex);\n      if (!result) return;\n      indexMap[sourceIndex] = projectedVertices.length;\n      projectedVertices.push(result.position);\n      sourceVertexIndices.push(sourceIndex);\n      vertexDepths.push(result.depth);\n    });\n\n    const edges = [];\n    const seenEdges = new Set();\n    for (const edge of mesh4D.edges) {\n      const a = indexMap[edge.a];\n      const b = indexMap[edge.b];\n      if (a < 0 || b < 0) continue;\n      const key = a < b ? `${a}:${b}` : `${b}:${a}`;\n      if (!seenEdges.has(key)) {\n        seenEdges.add(key);\n        edges.push(a < b ? [a, b] : [b, a]);\n      }\n    }\n\n    const faces = [];\n    const sourceFaceIndices = [];\n    const faceUVs = [];\n    const faceTextureCoordinates3D = [];\n    const faceMaterialIndices = [];\n    const faceSourceCellIndices = [];\n    const sourceCellForFace = new Array(mesh4D.faces.length).fill(-1);\n    mesh4D.cells.forEach((cell, cellIndex) => {\n      for (const faceIndex of cell.faces) {\n        if (sourceCellForFace[faceIndex] === -1) sourceCellForFace[faceIndex] = cellIndex;\n      }\n    });\n    const faceIndexMap = new Array(mesh4D.faces.length).fill(-1);\n    mesh4D.faces.forEach((face, sourceIndex) => {\n      const mapped = face.vertices.map(i => indexMap[i]);\n      if (mapped.some(i => i < 0)) return;\n      faceIndexMap[sourceIndex] = faces.length;\n      faces.push(mapped);\n      sourceFaceIndices.push(sourceIndex);\n      faceUVs.push(face.uvs ? face.uvs.map(([u, v]) => [u, v]) : null);\n      const ownerCellIndex = sourceCellForFace[sourceIndex];\n      const ownerCell = ownerCellIndex >= 0 ? mesh4D.cells[ownerCellIndex] : null;\n      faceTextureCoordinates3D.push(ownerCell\n        ? face.vertices.map(vertexIndex => ownerCell.getTextureCoordinate(vertexIndex))\n        : null);\n      faceMaterialIndices.push(ownerCell?.materialIndex ?? face.materialIndex ?? 0);\n      faceSourceCellIndices.push(ownerCellIndex);\n    });\n\n    const cells = [];\n    const sourceCellIndices = [];\n    mesh4D.cells.forEach((cell, sourceIndex) => {\n      const mapped = cell.faces.map(i => faceIndexMap[i]);\n      if (mapped.some(i => i < 0)) return;\n      cells.push(mapped);\n      sourceCellIndices.push(sourceIndex);\n    });\n\n    return new Mesh3D({\n      vertices: projectedVertices,\n      edges,\n      faces,\n      cells,\n      sourceVertexIndices,\n      sourceFaceIndices,\n      sourceCellIndices,\n      vertexDepths,\n      faceUVs,\n      faceTextureCoordinates3D,\n      faceMaterialIndices,\n      faceSourceCellIndices,\n      materials: mesh4D.materials ?? [],\n      projectionMode: this.mode,\n      sourceMesh: mesh4D\n    });\n  }\n}\n", "src/projection/Vector3.js": "/** A lightweight 3D vector used by the 4D projection output. */\nexport class Vector3 {\n  constructor(x = 0, y = 0, z = 0) {\n    this.x = x;\n    this.y = y;\n    this.z = z;\n  }\n\n  clone() { return new Vector3(this.x, this.y, this.z); }\n  toArray() { return [this.x, this.y, this.z]; }\n\n  add(v) { return new Vector3(this.x + v.x, this.y + v.y, this.z + v.z); }\n  subtract(v) { return new Vector3(this.x - v.x, this.y - v.y, this.z - v.z); }\n  multiplyScalar(s) { return new Vector3(this.x * s, this.y * s, this.z * s); }\n  dot(v) { return this.x * v.x + this.y * v.y + this.z * v.z; }\n  length() { return Math.sqrt(this.dot(this)); }\n  distanceTo(v) { return this.subtract(v).length(); }\n  normalized() {\n    const magnitude = this.length();\n    return magnitude === 0 ? new Vector3() : this.multiplyScalar(1 / magnitude);\n  }\n\n  equals(v, epsilon = 1e-10) {\n    return Math.abs(this.x - v.x) <= epsilon &&\n      Math.abs(this.y - v.y) <= epsilon &&\n      Math.abs(this.z - v.z) <= epsilon;\n  }\n}\n", "src/math/Rotation4D.js": "import { Vector4 } from \"./Vector4.js\";\nimport { Matrix4 } from \"./Matrix4.js\";\n\nconst PLANES = {\n  XY: [0, 1], XZ: [0, 2], XW: [0, 3],\n  YZ: [1, 2], YW: [1, 3], ZW: [2, 3]\n};\n\n/**\n * Utilities for rotations in the six independent planes of 4D space.\n * Angles are radians. Rotations are applied in the named plane.\n */\nexport class Rotation4D {\n  static planes() { return Object.keys(PLANES); }\n\n  static matrix(plane, angle) {\n    const key = String(plane).toUpperCase();\n    const pair = PLANES[key];\n    if (!pair) throw new RangeError(`Unknown 4D rotation plane: ${plane}`);\n\n    const [i, j] = pair;\n    const c = Math.cos(angle);\n    const s = Math.sin(angle);\n    const rows = [\n      [1, 0, 0, 0],\n      [0, 1, 0, 0],\n      [0, 0, 1, 0],\n      [0, 0, 0, 1]\n    ];\n    rows[i][i] = c;\n    rows[j][j] = c;\n    rows[i][j] = -s;\n    rows[j][i] = s;\n    return Matrix4.fromRows(rows);\n  }\n\n  static rotate(vector, plane, angle) {\n    const v = vector instanceof Vector4 ? vector : Vector4.from(vector);\n    return Vector4.from(Rotation4D.matrix(plane, angle).transformVector(v));\n  }\n\n  /**\n   * Applies rotations in the supplied order. Order matters in 4D:\n   * rotations in different planes generally do not commute.\n   */\n  static rotateAll(vector, rotations) {\n    let result = vector instanceof Vector4 ? vector.clone() : Vector4.from(vector);\n    for (const [plane, angle] of rotations) result = Rotation4D.rotate(result, plane, angle);\n    return result;\n  }\n}\n", "src/math/Transform4D.js": "import { Vector4 } from \"./Vector4.js\";\nimport { Matrix4 } from \"./Matrix4.js\";\nimport { Rotation4D } from \"./Rotation4D.js\";\n\n/**\n * Position, non-uniform scale, and six independent plane angles.\n * The linear matrix is composed as R * S (scale first, then rotate).\n */\nexport class Transform4D {\n  constructor() {\n    this.position = new Vector4();\n    this.scale = new Vector4(1, 1, 1, 1);\n    this.rotation = { XY: 0, XZ: 0, XW: 0, YZ: 0, YW: 0, ZW: 0 };\n  }\n\n  setPosition(x, y, z, w) { this.position.set(x, y, z, w); return this; }\n  setScale(x, y, z, w) { this.scale.set(x, y, z, w); return this; }\n\n  rotate(plane, radians) {\n    const key = String(plane).toUpperCase();\n    if (!(key in this.rotation)) throw new RangeError(`Unknown 4D rotation plane: ${plane}`);\n    this.rotation[key] += radians;\n    return this;\n  }\n\n  getRotationMatrix() {\n    // Fixed, documented order keeps results deterministic.\n    const order = [\"XY\", \"XZ\", \"XW\", \"YZ\", \"YW\", \"ZW\"];\n    let result = Matrix4.identity();\n    for (const plane of order) {\n      if (this.rotation[plane] !== 0) {\n        result = Rotation4D.matrix(plane, this.rotation[plane]).multiply(result);\n      }\n    }\n    return result;\n  }\n\n  getLinearMatrix() {\n    const scale = Matrix4.fromRows([\n      [this.scale.x, 0, 0, 0],\n      [0, this.scale.y, 0, 0],\n      [0, 0, this.scale.z, 0],\n      [0, 0, 0, this.scale.w]\n    ]);\n    return this.getRotationMatrix().multiply(scale);\n  }\n\n  transformPoint(point) {\n    const p = this.getLinearMatrix().transformVector(point);\n    return new Vector4(\n      p.x + this.position.x,\n      p.y + this.position.y,\n      p.z + this.position.z,\n      p.w + this.position.w\n    );\n  }\n}\n", "src/math/Vector4.js": "/**\n * A four-dimensional vector.\n * Components are ordered (x, y, z, w).\n */\nexport class Vector4 {\n  constructor(x = 0, y = 0, z = 0, w = 0) {\n    this.x = x;\n    this.y = y;\n    this.z = z;\n    this.w = w;\n  }\n\n  static from(value) {\n    if (value instanceof Vector4) return value.clone();\n    if (Array.isArray(value)) return new Vector4(value[0], value[1], value[2], value[3]);\n    if (value && typeof value === \"object\") {\n      return new Vector4(value.x, value.y, value.z, value.w);\n    }\n    throw new TypeError(\"Vector4.from expects a Vector4, array, or {x,y,z,w} object\");\n  }\n\n  clone() { return new Vector4(this.x, this.y, this.z, this.w); }\n  toArray() { return [this.x, this.y, this.z, this.w]; }\n\n  set(x, y, z, w) {\n    this.x = x; this.y = y; this.z = z; this.w = w;\n    return this;\n  }\n\n  add(v) {\n    return new Vector4(this.x + v.x, this.y + v.y, this.z + v.z, this.w + v.w);\n  }\n\n  subtract(v) {\n    return new Vector4(this.x - v.x, this.y - v.y, this.z - v.z, this.w - v.w);\n  }\n\n  multiplyScalar(s) {\n    return new Vector4(this.x * s, this.y * s, this.z * s, this.w * s);\n  }\n\n  divideScalar(s) {\n    if (s === 0) throw new RangeError(\"Cannot divide a Vector4 by zero\");\n    return this.multiplyScalar(1 / s);\n  }\n\n  dot(v) {\n    return this.x * v.x + this.y * v.y + this.z * v.z + this.w * v.w;\n  }\n\n  lengthSquared() { return this.dot(this); }\n  length() { return Math.sqrt(this.lengthSquared()); }\n\n  normalized() {\n    const magnitude = this.length();\n    return magnitude === 0 ? new Vector4() : this.divideScalar(magnitude);\n  }\n\n  distanceTo(v) { return this.subtract(v).length(); }\n\n  equals(v, epsilon = 1e-10) {\n    return Math.abs(this.x - v.x) <= epsilon &&\n      Math.abs(this.y - v.y) <= epsilon &&\n      Math.abs(this.z - v.z) <= epsilon &&\n      Math.abs(this.w - v.w) <= epsilon;\n  }\n\n  toString() {\n    return `Vector4(${this.x}, ${this.y}, ${this.z}, ${this.w})`;\n  }\n}\n", "src/math/Matrix4.js": "/**\n * A 4×4 matrix for linear transformations in four-dimensional space.\n * Stored row-major; vectors are treated as column vectors.\n */\nexport class Matrix4 {\n  constructor(elements) {\n    this.elements = elements\n      ? Array.from(elements)\n      : [1, 0, 0, 0,\n         0, 1, 0, 0,\n         0, 0, 1, 0,\n         0, 0, 0, 1];\n    if (this.elements.length !== 16) {\n      throw new RangeError(\"Matrix4 requires exactly 16 elements\");\n    }\n  }\n\n  static identity() { return new Matrix4(); }\n\n  static zero() {\n    return new Matrix4(new Array(16).fill(0));\n  }\n\n  static fromRows(rows) {\n    if (!Array.isArray(rows) || rows.length !== 4 || rows.some(r => r.length !== 4)) {\n      throw new RangeError(\"Matrix4.fromRows expects four rows of four numbers\");\n    }\n    return new Matrix4(rows.flat());\n  }\n\n  get(row, col) { return this.elements[row * 4 + col]; }\n  set(row, col, value) {\n    this.elements[row * 4 + col] = value;\n    return this;\n  }\n\n  clone() { return new Matrix4(this.elements); }\n\n  multiply(other) {\n    const out = Matrix4.zero();\n    for (let r = 0; r < 4; r++) {\n      for (let c = 0; c < 4; c++) {\n        let sum = 0;\n        for (let k = 0; k < 4; k++) sum += this.get(r, k) * other.get(k, c);\n        out.set(r, c, sum);\n      }\n    }\n    return out;\n  }\n\n  transformVector(v) {\n    const a = this.elements;\n    return {\n      x: a[0] * v.x + a[1] * v.y + a[2] * v.z + a[3] * v.w,\n      y: a[4] * v.x + a[5] * v.y + a[6] * v.z + a[7] * v.w,\n      z: a[8] * v.x + a[9] * v.y + a[10] * v.z + a[11] * v.w,\n      w: a[12] * v.x + a[13] * v.y + a[14] * v.z + a[15] * v.w\n    };\n  }\n\n  transpose() {\n    const out = Matrix4.zero();\n    for (let r = 0; r < 4; r++)\n      for (let c = 0; c < 4; c++) out.set(r, c, this.get(c, r));\n    return out;\n  }\n\n  determinant() {\n    // Gaussian elimination with pivoting.\n    const m = Array.from({ length: 4 }, (_, r) =>\n      Array.from({ length: 4 }, (_, c) => this.get(r, c)));\n    let det = 1;\n    for (let col = 0; col < 4; col++) {\n      let pivot = col;\n      for (let r = col + 1; r < 4; r++)\n        if (Math.abs(m[r][col]) > Math.abs(m[pivot][col])) pivot = r;\n      if (Math.abs(m[pivot][col]) < 1e-14) return 0;\n      if (pivot !== col) {\n        [m[pivot], m[col]] = [m[col], m[pivot]];\n        det *= -1;\n      }\n      const p = m[col][col];\n      det *= p;\n      for (let r = col + 1; r < 4; r++) {\n        const factor = m[r][col] / p;\n        for (let c = col + 1; c < 4; c++) m[r][c] -= factor * m[col][c];\n      }\n    }\n    return det;\n  }\n\n  inverse() {\n    const a = Array.from({ length: 4 }, (_, r) =>\n      Array.from({ length: 8 }, (_, c) => c < 4 ? this.get(r, c) : (c - 4 === r ? 1 : 0)));\n\n    for (let col = 0; col < 4; col++) {\n      let pivot = col;\n      for (let r = col + 1; r < 4; r++)\n        if (Math.abs(a[r][col]) > Math.abs(a[pivot][col])) pivot = r;\n      if (Math.abs(a[pivot][col]) < 1e-14) throw new RangeError(\"Matrix4 is singular and cannot be inverted\");\n      [a[pivot], a[col]] = [a[col], a[pivot]];\n\n      const divisor = a[col][col];\n      for (let c = 0; c < 8; c++) a[col][c] /= divisor;\n\n      for (let r = 0; r < 4; r++) {\n        if (r === col) continue;\n        const factor = a[r][col];\n        for (let c = 0; c < 8; c++) a[r][c] -= factor * a[col][c];\n      }\n    }\n    return new Matrix4(a.flatMap(row => row.slice(4)));\n  }\n\n  toArray() { return Array.from(this.elements); }\n}\n", "demo/ar.js": "import * as THREE from \"three\";\nimport { Hypercube, Mesh4D, Rotation4D, CrossSection4D } from \"../src/index.js\";\n\nconst startButton = document.querySelector(\"#startAR\");\nconst spawnButton = document.querySelector(\"#spawn\");\nconst resetButton = document.querySelector(\"#reset\");\nconst status = document.querySelector(\"#status\");\nconst rotationInput = document.querySelector(\"#rotation\");\nconst rotationValue = document.querySelector(\"#rotationValue\");\nconst panel = document.querySelector(\"#panel\");\nconst panelToggle = document.querySelector(\"#panelToggle\");\nconst panelClose = document.querySelector(\"#panelClose\");\n\nconst sourceMesh = Hypercube.create(1.5);\nconst slicer = new CrossSection4D({ axis: \"W\", position: 0 });\nlet rotationAngle = 0;\nlet renderer, scene, camera, reticle, hitTestSource, localSpace;\nlet placedObjects = [];\nlet session = null;\nlet refreshQueued = false;\n\nfunction disposeGroupContents(group) {\n  for (const child of [...group.children]) {\n    group.remove(child);\n    child.geometry?.dispose();\n    if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());\n    else child.material?.dispose();\n  }\n}\n\nfunction makeSliceObject() {\n  const rotatedVertices = sourceMesh.vertices.map(vertex =>\n    Rotation4D.rotateAll(vertex.position, [[\"XW\", rotationAngle]])\n  );\n  const rotatedMesh = new Mesh4D({\n    vertices: rotatedVertices,\n    edges: sourceMesh.edges,\n    faces: sourceMesh.faces,\n    cells: sourceMesh.cells,\n    materials: sourceMesh.materials\n  });\n  const slice = slicer.slice(rotatedMesh);\n  const group = new THREE.Group();\n\n  if (!slice.vertices.length || !slice.faces.length) return group;\n\n  const positions = [];\n  for (const vertex of slice.vertices) positions.push(vertex.x, vertex.y, vertex.z);\n  const indices = [];\n  for (const face of slice.faces) {\n    for (let i = 1; i < face.length - 1; i++) indices.push(face[0], face[i], face[i + 1]);\n  }\n  const geometry = new THREE.BufferGeometry();\n  geometry.setAttribute(\"position\", new THREE.Float32BufferAttribute(positions, 3));\n  geometry.setIndex(indices);\n  geometry.computeVertexNormals();\n  group.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({\n    color: 0x73aaff, roughness: 0.65, metalness: 0,\n    transparent: true, opacity: 0.86, side: THREE.DoubleSide\n  })));\n\n  const edgePositions = [];\n  for (const [a, b] of slice.edges) {\n    const va = slice.vertices[a], vb = slice.vertices[b];\n    edgePositions.push(va.x, va.y, va.z, vb.x, vb.y, vb.z);\n  }\n  if (edgePositions.length) {\n    const edgeGeometry = new THREE.BufferGeometry();\n    edgeGeometry.setAttribute(\"position\", new THREE.Float32BufferAttribute(edgePositions, 3));\n    group.add(new THREE.LineSegments(edgeGeometry, new THREE.LineBasicMaterial({ color: 0xd9e8ff })));\n  }\n  group.scale.setScalar(0.12);\n  group.userData.isSlice = true;\n  return group;\n}\n\nfunction refreshPlacedObjects() {\n  for (const object of placedObjects) {\n    const position = object.position.clone();\n    const quaternion = object.quaternion.clone();\n    const scale = object.scale.clone();\n    disposeGroupContents(object);\n    const replacement = makeSliceObject();\n    while (replacement.children.length) object.add(replacement.children[0]);\n    object.position.copy(position);\n    object.quaternion.copy(quaternion);\n    object.scale.copy(scale);\n  }\n}\n\nfunction queueRefresh() {\n  if (refreshQueued) return;\n  refreshQueued = true;\n  requestAnimationFrame(() => {\n    refreshQueued = false;\n    refreshPlacedObjects();\n  });\n}\n\nfunction placeObject() {\n  if (!reticle?.visible || !scene) return;\n  const object = makeSliceObject();\n  object.position.setFromMatrixPosition(reticle.matrix);\n  object.quaternion.setFromRotationMatrix(reticle.matrix);\n  scene.add(object);\n  placedObjects.push(object);\n  status.textContent = `Placed ${placedObjects.length} object${placedObjects.length === 1 ? \"\" : \"s\"}.`;\n}\n\nfunction setPanelOpen(open) {\n  panel.classList.toggle(\"collapsed\", !open);\n  panelToggle.setAttribute(\"aria-expanded\", String(open));\n  panelToggle.textContent = open ? \"Hide controls\" : \"Show controls\";\n}\npanelToggle.addEventListener(\"click\", () => setPanelOpen(panel.classList.contains(\"collapsed\")));\npanelClose.addEventListener(\"click\", () => setPanelOpen(false));\n\nasync function startAR() {\n  if (!navigator.xr) {\n    status.textContent = \"WebXR is unavailable. Use a compatible Android browser over HTTPS.\";\n    return;\n  }\n  // Do not await isSessionSupported() here: on some devices it can remain\n  // pending, and awaiting it can also consume the browser's user activation.\n  // requestSession() is the authoritative check and must happen from this tap.\n\n  try {\n    // Mobile-friendly rendering: avoid rendering at the phone's full high-DPI resolution.\n    renderer = new THREE.WebGLRenderer({\n      antialias: false,\n      alpha: true,\n      powerPreference: \"low-power\",\n      stencil: false,\n      depth: true\n    });\n    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));\n    renderer.setSize(window.innerWidth, window.innerHeight);\n    renderer.xr.enabled = true;\n    renderer.xr.setReferenceSpaceType(\"local\");\n    renderer.setClearColor(0x000000, 0);\n    document.body.appendChild(renderer.domElement);\n    renderer.domElement.style.cssText = \"position:fixed;inset:0;width:100%;height:100%;z-index:0;touch-action:none;\";\n\n    scene = new THREE.Scene();\n    camera = new THREE.PerspectiveCamera();\n    scene.add(new THREE.HemisphereLight(0xffffff, 0x526080, 1.25));\n    const keyLight = new THREE.DirectionalLight(0xffffff, 1.1);\n    keyLight.position.set(1, 3, 2);\n    scene.add(keyLight);\n\n    const reticleGeometry = new THREE.RingGeometry(0.07, 0.095, 24);\n    reticleGeometry.rotateX(-Math.PI / 2);\n    reticle = new THREE.Mesh(reticleGeometry,\n      new THREE.MeshBasicMaterial({ color: 0x8ec5ff, side: THREE.DoubleSide }));\n    reticle.matrixAutoUpdate = false;\n    reticle.visible = false;\n    scene.add(reticle);\n\n    session = await navigator.xr.requestSession(\"immersive-ar\", {\n      requiredFeatures: [\"hit-test\"],\n      optionalFeatures: [\"dom-overlay\"],\n      domOverlay: { root: document.querySelector(\"#app\") }\n    });\n    await renderer.xr.setSession(session);\n    localSpace = await session.requestReferenceSpace(\"local\");\n    const viewerSpace = await session.requestReferenceSpace(\"viewer\");\n    hitTestSource = await session.requestHitTestSource({ space: viewerSpace });\n\n    session.addEventListener(\"end\", () => {\n      hitTestSource?.cancel();\n      hitTestSource = null;\n      session = null;\n      renderer?.setAnimationLoop(null);\n      renderer?.dispose();\n      renderer?.domElement.remove();\n      for (const object of placedObjects) disposeGroupContents(object);\n      placedObjects = [];\n      renderer = scene = camera = reticle = null;\n      document.body.classList.remove(\"in-ar\");\n      startButton.disabled = false;\n      spawnButton.disabled = true;\n      resetButton.disabled = true;\n      setPanelOpen(true);\n      status.textContent = \"AR session ended. You can start another session.\";\n    });\n\n    renderer.setAnimationLoop((timestamp, frame) => {\n      if (frame && hitTestSource) {\n        const results = frame.getHitTestResults(hitTestSource);\n        if (results.length) {\n          const pose = results[0].getPose(localSpace);\n          reticle.visible = true;\n          reticle.matrix.fromArray(pose.transform.matrix);\n        } else reticle.visible = false;\n      }\n      renderer.render(scene, camera);\n    });\n\n    renderer.domElement.addEventListener(\"pointerdown\", event => {\n      // Let the WebXR select event handle taps; this listener intentionally does not place twice.\n      event.preventDefault();\n    });\n    session.addEventListener(\"select\", placeObject);\n    document.body.classList.add(\"in-ar\");\n    setPanelOpen(false);\n    startButton.disabled = true;\n    spawnButton.disabled = false;\n    resetButton.disabled = false;\n    status.textContent = \"Move your phone to find a surface. Tap to place a 4D slice.\";\n  } catch (error) {\n    status.textContent = `Could not start AR: ${error.message}`;\n    if (session) await session.end().catch(() => {});\n    if (renderer) { renderer.setAnimationLoop(null); renderer.dispose(); renderer.domElement.remove(); }\n    renderer = scene = camera = reticle = null;\n    session = null;\n  }\n}\n\nstartButton.addEventListener(\"click\", startAR);\nspawnButton.addEventListener(\"click\", placeObject);\nresetButton.addEventListener(\"click\", () => {\n  for (const object of placedObjects) {\n    scene?.remove(object);\n    disposeGroupContents(object);\n  }\n  placedObjects = [];\n  status.textContent = \"Cleared all objects.\";\n});\nrotationInput.addEventListener(\"input\", () => {\n  rotationAngle = Number(rotationInput.value) * Math.PI / 180;\n  rotationValue.value = `${rotationInput.value}°`;\n  queueRefresh();\n});\n\nif (!navigator.xr) {\n  status.textContent = \"WebXR API not detected. Open this page in Chrome on a supported Android device over HTTPS.\";\n  startButton.disabled = true;\n} else {\n  status.textContent = \"WebXR detected. Tap Start AR to request an immersive AR session.\";\n}\n"}</script>
-<script type="module">
-const sources = JSON.parse(document.querySelector("#module-sources").textContent);
-const root = "demo/ar.js";
-const dependencies = {};
-for (const [path, source] of Object.entries(sources)) {
-  dependencies[path] = [...source.matchAll(/(?:from\s*|import\s*)["']([^"']+)["']/g)]
-    .map(match => match[1]).filter(spec => spec.startsWith("."))
-    .map(spec => new URL(spec, "https://bundle.invalid/" + path).pathname.slice(1));
-}
-const ordered = [], visiting = new Set(), visited = new Set();
-function visit(path) {
-  if (visited.has(path)) return;
-  if (visiting.has(path)) throw new Error("Circular module dependency: " + path);
-  visiting.add(path);
-  for (const dep of dependencies[path] || []) if (sources[dep] !== undefined) visit(dep);
-  visiting.delete(path); visited.add(path); ordered.push(path);
-}
-Object.keys(sources).forEach(visit);
-const urls = {};
-for (const path of ordered) {
-  let code = sources[path];
-  code = code.replace(/((?:from\s*|import\s*)["'])([^"']+)(["'])/g, (whole, before, spec, after) => {
-    if (!spec.startsWith(".")) return whole;
-    const dep = new URL(spec, "https://bundle.invalid/" + path).pathname.slice(1);
-    if (!urls[dep]) throw new Error("Missing bundled module: " + dep);
-    return before + urls[dep] + after;
-  });
-  urls[path] = URL.createObjectURL(new Blob([code], {type:"text/javascript"}));
-}
-import(urls[root]).catch(error => {
-  const status = document.querySelector("#status");
-  status.textContent = "Could not load 4D Explorer: " + error.message;
-  console.error(error);
-});
-</script>
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-mark">V</div>
+      <div><div class="brand-title">VIRTUAL ATARI</div><div class="brand-sub">ROOM-SCALE HARDWARE · AR PREVIEW 0.3</div></div>
+    </div>
+    <div class="status-pill"><span class="status-dot" id="status-dot"></span><span id="status-text">Starting emulator…</span></div>
+  </div>
+
+  <section class="panel bottom-panel">
+    <div class="panel-head">
+      <div><div class="eyebrow">Cartridge bay</div><div class="panel-title" id="cart-label">Built-in homebrew · game (1).a26</div></div>
+      <div class="eyebrow" id="rom-size">4 KB</div>
+    </div>
+    <div class="button-row ar-row">
+      <button class="primary" id="enter-ar" disabled>◎ Enter AR</button>
+      <button id="place-tv" disabled class="mode-selected">Place TV</button>
+      <button id="place-atari" disabled>Place Atari</button>
+    </div>
+    <div class="button-row rom-row">
+      <button id="load-demo" disabled>↻ Reload built-in ROM</button>
+      <button id="upload-rom" disabled>＋ Load ROM file</button>
+      <input id="file-input" type="file" accept=".a26,.bin,.rom,.zip,.gz" />
+    </div>
+    <div class="hint" id="help-text">Preview: drag to orbit and scroll to zoom. On a compatible Android phone, tap Enter AR, point at a surface, then tap to place the selected model. The TV and Atari can be placed separately.</div>
+  </section>
+
+  <div class="right-tools">
+    <div class="key-help panel">Orbit <span class="key">drag</span> · Zoom <span class="key">wheel</span></div>
+    <button class="icon-btn" id="reset-view" title="Reset camera view">⟲</button>
+    <button class="icon-btn" id="toggle-engine" title="Show Javatari debug panel">▣</button>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <div id="engine-shell" aria-hidden="true">
+    <div class="debug-caption">Javatari emulator debug view — close this panel with ▣</div>
+    <div id="javatari-host"></div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+    import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+
+    // Built-in homebrew test cartridge supplied for this project (4 KB).
+    const BUILTIN_ROM_BASE64 = 'eNiiAIqoyppI0PupAIWAqQCFgakAhYKpAIWDqQCFhIWFqQCFhqkAhYepH4UGqU6FB6kohbGpKIWyqSiFr6l4hbCpJIUIqaqFCakfqQCFJakBhSapAIWuToICkKSpDoUChQBK0PmpqoUJpa+iACB18aWwogEgdfGFAoUqqSqFAo2WAiAN8iCH8SCQ8q2EAtD7hQKpAIUbhRypAoUKoACpAIWuhQK5D/XqhQ25igDqhQ65kgCFD+q5F/WFDbmaAIUOuaIAhQ+lrkkBha7Q1akAha7IwAjQzKkAhQqFDYUOhQ+FAoUCqQ+FCKJYoAixrIUcqQCFrkz38LGqhQKFGySuvR/1hQ294fWFDr2j9oUP6r2A9YUNvUL2hQ69BPeFD+Ay0ASpxoUIyLGshQKFHCSuvR/1hQ294fWFDr2j9oUP6r2A9YUNvUL2hQ69BPeFD8rwA0z38IUCqQCFDYUOhQ+FG4UchQmpIoUCjZYCrYQC0PuFAkxX8IUCOOkPsPxJBwoKCgqVEJUgYKmpOOWxhaqp8+kAhaupYjjlsoWsqfTpAIWtYCQCMANMqfGFLOaDpYPJCpAoqQCFg+aCpYLJCpAcqQCFguaBpYHJCpAQqQCFgeaApYDJCpAEqQCFgGDmh6WHyQqQKKkAhYfmhqWGyQqQHKkAhYbmhaWFyQqQEKkAhYXmhKWEyQqQBKkAhYRgprGpICyAAtAF4ADwAeipECyAAtAF4FiwAcqGsaUMKYDQAyCr8aavqUAsgALQBeAQkAHKqYAsgALQBeCZsAHohq+lDSmA0AMg3PGmsqkCLIAC0AXgAPAB6KkBLIAC0AXgWLAByoayprCpBCyAAtAF4BCQAcqpCCyAAtAF4JmwAeiGsGCpAIWIqKaAvcP0GGWIqr3N9AoKCgqFiaaBvcP0GGWIqr3N9AWJmYoApoK9w/QYZYiqvc30qr3/9IWJpoO9w/QYZYiqvc30qr3/9AoKCgoFiZmSAKaEvcP0GGWIqr3N9AoKCgqFiaaFvcP0GGWIqr3N9AWJmZoApoa9w/QYZYiqvc30qr3/9IWJpoe9w/QYZYiqvc30qr3/9AoKCgoFiZmiAMjmiMAF8ANMlfKpAKAFmYoAmZIAmZoAmaIAyMAI0O9gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8ftv/fiQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGDx+2/8kZkIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCg8UGR4jKC0OCgoKDgQMBAQODgIOCA4OAg4CDgoKDgICDggOAg4OCA4KDg4CBAQEDgoOCg4OCg4CDgAIBAwCCgYOAQkFDQMLBw8AAAAAAAAAAAAAAAAAAAAAAPDw8PDw8PDw8PDw8PDw8PDw8PDwwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAwMHBwcHDw8PDw8PDw8HAwMBAAAAAAAAAAAADw8PDw8PDw8PDw8PDw8PDw8PCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQMDAwcHBwcHBwcHBwcHBwcHAwMDAwMDAwMDAwMBAQEAAAAAAAAAAAAAAA////////////////////////////fwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEDAwMHBwcHDw8PDw8PDw8PDw8PDw8PDw8HBwMDAQAAAAAAAAAAAAAAAP////////////////////////9/fz8eAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEDAwcHBw8PHx8fHz8/Pz8/Pz8/Pz8/Px8fHx8PDwcDAQEAAAAAAAD///////////////////////8/DwcDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4P7///////////////////////////////////////////8sAAAAAAAAAAAA////////////////////////AwEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACz8/f39/f/////////////9/f39/f///f39/f39/fz8/Hx8GAAAA////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////APAA8A==';
+
+    const canvas = document.getElementById('scene');
+    const statusText = document.getElementById('status-text');
+    const statusDot = document.getElementById('status-dot');
+    const cartridgeNameLabel = document.getElementById('cart-label');
+    const fileInput = document.getElementById('file-input');
+    const engineShell = document.getElementById('engine-shell');
+    const toastEl = document.getElementById('toast');
+    const enterARButton = document.getElementById('enter-ar');
+    const placeTVButton = document.getElementById('place-tv');
+    const placeAtariButton = document.getElementById('place-atari');
+    const helpText = document.getElementById('help-text');
+
+    let screenCanvas = null;
+    let screenVideo = null;
+    let screenStream = null;
+    let screenTexture = null;
+    let screenMesh = null;
+    let javatariReady = false;
+    let modelsReady = false;
+    let activePlacement = 'tv';
+    let hitTestSource = null;
+    let currentXRSession = null;
+    let arPlacementAvailable = false;
+    let toastTimer = 0;
+
+    function setStatus(message, good = false) {
+      statusText.textContent = message;
+      statusDot.style.background = good ? '#67d69c' : '#e2aa43';
+      statusDot.style.color = good ? '#67d69c' : '#e2aa43';
+    }
+    function toast(message) {
+      toastEl.textContent = message;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
+    }
+
+    // ---------- Three.js scene ----------
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x91a9b8);
+    scene.fog = new THREE.Fog(0x91a9b8, 12, 28);
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+    const defaultCamera = new THREE.Vector3(4.4, 3.25, 5.8);
+    camera.position.copy(defaultCamera);
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local');
+    renderer.setClearColor(0x000000, 0);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 1.15, 0);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.minDistance = 3;
+    controls.maxDistance = 11;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.update();
+
+    scene.add(new THREE.HemisphereLight(0xdcecff, 0x55463d, 1.55));
+    const keyLight = new THREE.DirectionalLight(0xffedcf, 2.5);
+    keyLight.position.set(-3.5, 7, 4.5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.left = -7; keyLight.shadow.camera.right = 7;
+    keyLight.shadow.camera.top = 7; keyLight.shadow.camera.bottom = -7;
+    scene.add(keyLight);
+    const fillLight = new THREE.PointLight(0x9cc9ff, 24, 12);
+    fillLight.position.set(4, 3.5, -3);
+    scene.add(fillLight);
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(200, 200),
+      new THREE.MeshStandardMaterial({ color: 0x7f8e91, roughness: 0.92 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    function makeWoodTexture() {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 0, 256);
+      g.addColorStop(0, '#55331f'); g.addColorStop(.48, '#8b5630'); g.addColorStop(1, '#482b1c');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 256);
+      let seed = 173;
+      const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+      for (let i = 0; i < 150; i++) {
+        const y = rand() * 256;
+        ctx.strokeStyle = `rgba(${rand() > .5 ? '28,12,5' : '235,165,102'},${0.035 + rand() * .14})`;
+        ctx.lineWidth = .5 + rand() * 3;
+        ctx.beginPath(); ctx.moveTo(0, y);
+        let x = 0; let yy = y;
+        while (x < 512) { x += 18 + rand() * 45; yy += (rand() - .5) * 5; ctx.lineTo(x, yy); }
+        ctx.stroke();
+      }
+      for (let i = 0; i < 18; i++) {
+        const x = rand() * 512, y = rand() * 256;
+        ctx.strokeStyle = 'rgba(30,12,5,.14)'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.ellipse(x, y, 8 + rand() * 19, 2 + rand() * 5, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 4;
+      return tex;
+    }
+    const woodTexture = makeWoodTexture();
+
+    function makeLabelTexture(text, color = '#ece3d3') {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.fillStyle = color; ctx.font = 'bold 34px Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, 256, 48);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    }
+    function box(parent, w, h, d, material, x, y, z, opts = {}) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+      mesh.position.set(x, y, z); mesh.castShadow = opts.castShadow !== false; mesh.receiveShadow = true;
+      parent.add(mesh); return mesh;
+    }
+    function cylinder(parent, radiusTop, radiusBottom, height, material, x, y, z, rotationX = 0) {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radiusTop, radiusBottom, height, 24), material);
+      mesh.position.set(x, y, z); mesh.rotation.x = rotationX; mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh;
+    }
+
+    // ---------- Table / furniture ----------
+    const table = new THREE.Group(); scene.add(table);
+    const tableTop = new THREE.Mesh(new THREE.BoxGeometry(4.2, .16, 2.8), new THREE.MeshStandardMaterial({ map: woodTexture, roughness: .62 }));
+    tableTop.position.set(0, .78, .05); tableTop.castShadow = true; tableTop.receiveShadow = true; table.add(tableTop);
+    const tableEdge = new THREE.Mesh(new THREE.BoxGeometry(4.22, .035, 2.82), new THREE.MeshStandardMaterial({ color: 0x34231b, roughness: .58 }));
+    tableEdge.position.set(0, .69, .05); table.add(tableEdge);
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x3c3029, roughness: .75 });
+    for (const x of [-1.86, 1.86]) for (const z of [-1.1, 1.2]) {
+      const leg = box(table, .13, .72, .13, legMat, x, .34, z); leg.castShadow = true;
+    }
+
+    // ---------- Custom Blockbench models ----------
+    // Model dimensions are in Blockbench export units. Scales below make them
+    // approximately life-sized in AR while preserving their original geometry.
+    const tv = new THREE.Group();
+    tv.position.set(0, .86, -.48);
+    tv.scale.setScalar(.55);
+    scene.add(tv);
+
+    const atari = new THREE.Group();
+    atari.position.set(-.95, .86, .55);
+    atari.rotation.y = -.08;
+    atari.scale.setScalar(.32);
+    scene.add(atari);
+
+    const placeholderCanvas = document.createElement('canvas');
+    placeholderCanvas.width = 320; placeholderCanvas.height = 240;
+    const placeholderContext = placeholderCanvas.getContext('2d');
+    placeholderContext.fillStyle = '#050607';
+    placeholderContext.fillRect(0, 0, 320, 240);
+    placeholderContext.fillStyle = '#87949a';
+    placeholderContext.font = 'bold 14px monospace';
+    placeholderContext.textAlign = 'center';
+    placeholderContext.fillText('STARTING ATARI…', 160, 123);
+    screenTexture = new THREE.CanvasTexture(placeholderCanvas);
+    screenTexture.colorSpace = THREE.SRGBColorSpace;
+    screenTexture.minFilter = THREE.LinearFilter;
+    screenTexture.magFilter = THREE.LinearFilter;
+    screenTexture.generateMipmaps = false;
+
+    function addLiveScreenToTV(tvModel) {
+      // The exported TV has a front display panel at z=0.75, x=±0.40625,
+      // y=0.15625..0.84375. Fit the emulator's 4:3 image within that panel.
+      const screenWidth = .8125;
+      const screenHeight = screenWidth * 3 / 4;
+      const geometry = new THREE.PlaneGeometry(screenWidth, screenHeight, 18, 14);
+      const positions = geometry.attributes.position;
+      for (let i = 0; i < positions.count; i++) {
+        const x = positions.getX(i) / (screenWidth / 2);
+        const y = positions.getY(i) / (screenHeight / 2);
+        positions.setZ(i, .010 * (1 - x * x) * (1 - y * y));
+      }
+      geometry.computeVertexNormals();
+      screenMesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: screenTexture, toneMapped: false }));
+      screenMesh.position.set(0, .5, .7525);
+      screenMesh.renderOrder = 3;
+      tvModel.add(screenMesh);
+    }
+
+    function loadBlockbenchOBJ(folder) {
+      const assetPath = `assets/${folder}/`;
+      return new Promise((resolve, reject) => {
+        const mtlLoader = new MTLLoader();
+        mtlLoader.setPath(assetPath);
+        mtlLoader.load('materials.mtl', (materials) => {
+          materials.preload();
+          for (const material of Object.values(materials.materials)) {
+            if (material.map) material.map.colorSpace = THREE.SRGBColorSpace;
+            material.roughness = material.roughness ?? .8;
+          }
+          const objLoader = new OBJLoader();
+          objLoader.setMaterials(materials);
+          objLoader.setPath(assetPath);
+          objLoader.load('model.obj', (object) => {
+            object.traverse((child) => {
+              if (!child.isMesh) return;
+              child.castShadow = true;
+              child.receiveShadow = true;
+              if (Array.isArray(child.material)) {
+                child.material.forEach((m) => { if (m.map) m.map.colorSpace = THREE.SRGBColorSpace; });
+              } else if (child.material?.map) child.material.map.colorSpace = THREE.SRGBColorSpace;
+            });
+            resolve(object);
+          }, undefined, reject);
+        }, undefined, reject);
+      });
+    }
+
+    function addSimpleJoystick(parent) {
+      // No joystick model was included in the uploads, so this small accessory
+      // stays procedural and sits beside the custom console model.
+      const joystick = new THREE.Group();
+      joystick.position.set(.86, 0, .12);
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0x17191b, roughness: .75 });
+      const shaftMat = new THREE.MeshStandardMaterial({ color: 0x34393b, roughness: .35, metalness: .5 });
+      const redMat = new THREE.MeshStandardMaterial({ color: 0xc72e25, roughness: .3 });
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(.20, .22, .10, 24), baseMat);
+      base.position.y = .05; base.castShadow = true; joystick.add(base);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(.032, .045, .32, 16), shaftMat);
+      shaft.position.set(-.035, .25, 0); shaft.rotation.z = -.12; shaft.castShadow = true; joystick.add(shaft);
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(.085, 18, 14), redMat);
+      ball.position.set(-.055, .43, 0); ball.castShadow = true; joystick.add(ball);
+      const button = new THREE.Mesh(new THREE.CylinderGeometry(.055, .06, .045, 18), redMat);
+      button.position.set(.12, .13, .08); joystick.add(button);
+      parent.add(joystick);
+    }
+    addSimpleJoystick(atari);
+
+    let tvModelLoaded = false;
+    let atariModelLoaded = false;
+    const modelLoadPromise = Promise.all([
+      loadBlockbenchOBJ('tv').then((model) => {
+        tv.add(model);
+        addLiveScreenToTV(model);
+        tvModelLoaded = true;
+      }),
+      loadBlockbenchOBJ('atari').then((model) => {
+        atari.add(model);
+        atariModelLoaded = true;
+      })
+    ]).then(() => {
+      modelsReady = true;
+      enterARButton.disabled = false;
+      setStatus('Custom models ready · AR placement available', true);
+    }).catch((error) => {
+      console.error('Could not load custom Blockbench models:', error);
+      setStatus('Model loading failed · check assets folder');
+      toast('Could not load your 3D models. Check that assets/atari and assets/tv were uploaded.');
+    });
+
+    // The joystick accessory is attached to the custom Atari model above.
+
+    // Add subtle room accents / soft backdrop platform shadow catcher.
+    const rug = new THREE.Mesh(new THREE.PlaneGeometry(5.7, 4.0), new THREE.MeshStandardMaterial({ color: 0x56666d, roughness: 1, transparent: true, opacity: .35 }));
+    rug.rotation.x = -Math.PI / 2; rug.position.set(0, .006, .05); scene.add(rug);
+
+    // ---------- WebXR AR placement ----------
+    const defaultTVPosition = new THREE.Vector3(0, .86, -.48);
+    const defaultAtariPosition = new THREE.Vector3(-.95, .86, .55);
+
+    const reticle = new THREE.Mesh(
+      new THREE.RingGeometry(.075, .105, 32),
+      new THREE.MeshBasicMaterial({ color: 0xffcf66, side: THREE.DoubleSide })
+    );
+    reticle.rotation.x = -Math.PI / 2;
+    reticle.matrixAutoUpdate = false;
+    reticle.visible = false;
+    scene.add(reticle);
+
+    const xrController = renderer.xr.getController(0);
+    xrController.addEventListener('select', placeSelectedModel);
+    scene.add(xrController);
+
+    function setPlacementMode(mode) {
+      activePlacement = mode;
+      placeTVButton.classList.toggle('mode-selected', mode === 'tv');
+      placeAtariButton.classList.toggle('mode-selected', mode === 'atari');
+      const label = mode === 'tv' ? 'TV' : 'Atari console';
+      setStatus(`Aim at a surface · tap to place ${label}`, true);
+      helpText.textContent = `Point at a floor, desk, or other surface. Tap the screen to place the ${label}. You can switch between Place TV and Place Atari at any time.`;
+    }
+
+    function placeSelectedModel() {
+      if (!renderer.xr.isPresenting) return;
+      if (!reticle.visible) {
+        toast('No surface detected yet. Slowly point at a floor or tabletop.');
+        return;
+      }
+      const target = activePlacement === 'tv' ? tv : atari;
+      const loaded = activePlacement === 'tv' ? tvModelLoaded : atariModelLoaded;
+      if (!loaded) {
+        toast('That model is still loading.');
+        return;
+      }
+      target.position.copy(reticle.position);
+      target.quaternion.copy(reticle.quaternion);
+      target.visible = true;
+      target.userData.placedInAR = true;
+      const label = activePlacement === 'tv' ? 'TV' : 'Atari console';
+      toast(`${label} placed!`);
+      setStatus(`${label} placed · choose the other model`, true);
+    }
+
+    async function startAR() {
+      if (!modelsReady) return;
+      if (!navigator.xr) {
+        toast('WebXR is unavailable here. Open this page in a compatible Android Chrome browser over HTTPS.');
+        return;
+      }
+      try {
+        // Called directly from the button gesture so the browser can grant AR permission.
+        const session = await navigator.xr.requestSession('immersive-ar', {
+          requiredFeatures: ['hit-test'],
+          optionalFeatures: ['dom-overlay', 'local-floor'],
+          domOverlay: { root: document.body }
+        });
+        currentXRSession = session;
+        await renderer.xr.setSession(session);
+        controls.enabled = false;
+        scene.background = null;
+        scene.fog = null;
+        floor.visible = false;
+        table.visible = false;
+        rug.visible = false;
+        tv.visible = false;
+        atari.visible = false;
+        tv.userData.placedInAR = false;
+        atari.userData.placedInAR = false;
+        reticle.visible = false;
+        document.body.classList.add('ar-active');
+        enterARButton.textContent = 'Exit AR';
+        placeTVButton.disabled = false;
+        placeAtariButton.disabled = false;
+        setPlacementMode('tv');
+
+        session.addEventListener('end', () => {
+          if (hitTestSource) hitTestSource.cancel();
+          hitTestSource = null;
+          currentXRSession = null;
+          reticle.visible = false;
+          controls.enabled = true;
+          scene.background = new THREE.Color(0x91a9b8);
+          scene.fog = new THREE.Fog(0x91a9b8, 12, 28);
+          floor.visible = true;
+          table.visible = true;
+          rug.visible = true;
+          tv.position.copy(defaultTVPosition);
+          tv.quaternion.identity();
+          tv.visible = true;
+          atari.position.copy(defaultAtariPosition);
+          atari.quaternion.setFromEuler(new THREE.Euler(0, -.08, 0));
+          atari.visible = true;
+          tv.userData.placedInAR = false;
+          atari.userData.placedInAR = false;
+          document.body.classList.remove('ar-active');
+          enterARButton.textContent = '◎ Enter AR';
+          placeTVButton.disabled = true;
+          placeAtariButton.disabled = true;
+          helpText.textContent = 'Preview: drag to orbit and scroll to zoom. On a compatible Android phone, tap Enter AR, point at a surface, then tap to place the selected model. The TV and Atari can be placed separately.';
+          setStatus('Preview mode · models reset', true);
+        }, { once: true });
+
+        // Hit-test uses the viewer ray to find real-world surfaces each XR frame.
+        const viewerSpace = await session.requestReferenceSpace('viewer');
+        hitTestSource = await session.requestHitTestSource({ space: viewerSpace });
+        setStatus('AR ready · point your camera at a surface', true);
+        toast('Move your phone slowly until the placement ring appears.');
+      } catch (error) {
+        console.error('Could not start WebXR AR:', error);
+        if (currentXRSession) {
+          try { await currentXRSession.end(); } catch (_) { /* session may already have ended */ }
+        }
+        toast(error?.message || 'Could not start AR. Check browser/device support and permissions.');
+        setStatus('AR could not start · check device support');
+      }
+    }
+
+    enterARButton.addEventListener('click', () => {
+      if (renderer.xr.isPresenting && currentXRSession) {
+        currentXRSession.end();
+      } else {
+        startAR();
+      }
+    });
+    placeTVButton.addEventListener('click', () => setPlacementMode('tv'));
+    placeAtariButton.addEventListener('click', () => setPlacementMode('atari'));
+
+    function resize() {
+      const w = window.innerWidth, h = window.innerHeight;
+      camera.aspect = w / h; camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    }
+    window.addEventListener('resize', resize);
+
+    function animate(now, frame) {
+      controls.update();
+      // VideoTexture updates itself from captured canvas frames. Keep an explicit
+      // per-frame upload only for the CanvasTexture fallback on older browsers.
+      if (screenCanvas && screenTexture?.isCanvasTexture) screenTexture.needsUpdate = true;
+
+      if (frame && hitTestSource) {
+        const referenceSpace = renderer.xr.getReferenceSpace();
+        const results = frame.getHitTestResults(hitTestSource);
+        if (results.length && referenceSpace) {
+          const pose = results[0].getPose(referenceSpace);
+          if (pose) {
+            reticle.matrix.fromArray(pose.transform.matrix);
+            reticle.matrix.decompose(reticle.position, reticle.quaternion, reticle.scale);
+            reticle.visible = true;
+          } else reticle.visible = false;
+        } else reticle.visible = false;
+      }
+      renderer.render(scene, camera);
+    }
+    renderer.setAnimationLoop(animate);
+
+    // Clicking the actual TV display sends keyboard focus to Javatari's screen canvas.
+    renderer.domElement.addEventListener('pointerdown', (event) => {
+      const raycaster = new THREE.Raycaster();
+      const mouse = new THREE.Vector2();
+      mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+      if (screenMesh && raycaster.intersectObject(screenMesh, false).length && window.Javatari?.room?.screen) {
+        window.Javatari.room.screen.focus();
+      }
+    });
+
+    document.getElementById('reset-view').addEventListener('click', () => {
+      camera.position.copy(defaultCamera); controls.target.set(0, 1.15, 0); controls.update();
+    });
+    document.getElementById('toggle-engine').addEventListener('click', () => {
+      engineShell.classList.toggle('debug-visible');
+      engineShell.setAttribute('aria-hidden', engineShell.classList.contains('debug-visible') ? 'false' : 'true');
+    });
+
+    function decodeBase64ToBytes(value) {
+      const binary = atob(value); const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    }
+    function loadROMBytes(name, bytes) {
+      const loader = window.Javatari?.fileLoader || window.Javatari?.room?.fileLoader;
+      if (!loader?.loadFromContent) throw new Error('Javatari file loader is not ready yet.');
+      loader.loadFromContent(name, bytes, 'ROM', 0, false);
+      cartridgeNameLabel.textContent = name;
+      document.getElementById('rom-size').textContent = `${(bytes.byteLength / 1024).toFixed(bytes.byteLength % 1024 ? 1 : 0)} KB`;
+      toast(`Loaded ${name}`);
+    }
+    function loadBuiltinROM() {
+      try {
+        loadROMBytes('game (1).a26', decodeBase64ToBytes(BUILTIN_ROM_BASE64));
+      } catch (error) { console.error(error); toast(error.message || 'Could not load built-in cartridge.'); }
+    }
+    document.getElementById('load-demo').addEventListener('click', loadBuiltinROM);
+    document.getElementById('upload-rom').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0]; if (!file) return;
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        loadROMBytes(file.name, bytes);
+      } catch (error) { console.error(error); toast(error.message || 'Could not load this ROM.'); }
+      finally { fileInput.value = ''; }
+    });
+
+    // Javatari starts itself after DOMContentLoaded; wait for its public file-loader API.
+    const startedAt = performance.now();
+    const readyTimer = setInterval(() => {
+      const loader = window.Javatari?.fileLoader || window.Javatari?.room?.fileLoader;
+      const room = window.Javatari?.room;
+      const sourceCanvas = document.getElementById('jt-screen-canvas');
+      if (loader?.loadFromContent && room && sourceCanvas && screenMesh && modelsReady) {
+        clearInterval(readyTimer);
+        javatariReady = true;
+        if (screenTexture) screenTexture.dispose();
+
+        // Preferred path: turn Javatari's continuously-painted canvas into a
+        // real-time video stream. Three.VideoTexture tracks video frames itself,
+        // avoiding stale one-time canvas uploads on some browser/GPU combinations.
+        if (typeof sourceCanvas.captureStream === 'function') {
+          try {
+            screenStream = sourceCanvas.captureStream(30);
+            screenVideo = document.createElement('video');
+            screenVideo.muted = true;
+            screenVideo.autoplay = true;
+            screenVideo.playsInline = true;
+            screenVideo.srcObject = screenStream;
+            screenVideo.style.cssText = 'position:fixed;width:2px;height:2px;left:-10px;top:-10px;opacity:0;pointer-events:none;';
+            document.body.appendChild(screenVideo);
+            screenTexture = new THREE.VideoTexture(screenVideo);
+          } catch (captureError) {
+            console.warn('Canvas captureStream unavailable; using CanvasTexture fallback.', captureError);
+            if (screenStream) screenStream.getTracks().forEach(track => track.stop());
+            screenStream = null;
+            screenVideo?.remove();
+            screenVideo = null;
+            screenCanvas = sourceCanvas;
+            screenTexture = new THREE.CanvasTexture(screenCanvas);
+          }
+        } else {
+          screenCanvas = sourceCanvas;
+          screenTexture = new THREE.CanvasTexture(screenCanvas);
+        }
+
+        screenTexture.colorSpace = THREE.SRGBColorSpace;
+        screenTexture.minFilter = THREE.LinearFilter;
+        screenTexture.magFilter = THREE.LinearFilter;
+        screenTexture.generateMipmaps = false;
+        screenTexture.needsUpdate = true;
+        screenMesh.material.map = screenTexture;
+        screenMesh.material.needsUpdate = true;
+        if (screenVideo) {
+          screenVideo.play().catch(error => {
+            console.warn('Live screen video could not autoplay; reverting to canvas updates.', error);
+            screenTexture.dispose();
+            screenVideo?.remove();
+            screenVideo = null;
+            if (screenStream) screenStream.getTracks().forEach(track => track.stop());
+            screenStream = null;
+            screenCanvas = sourceCanvas;
+            screenTexture = new THREE.CanvasTexture(screenCanvas);
+            screenTexture.colorSpace = THREE.SRGBColorSpace;
+            screenTexture.minFilter = THREE.LinearFilter;
+            screenTexture.magFilter = THREE.LinearFilter;
+            screenTexture.generateMipmaps = false;
+            screenMesh.material.map = screenTexture;
+            screenMesh.material.needsUpdate = true;
+          });
+        }
+        document.getElementById('load-demo').disabled = false;
+        document.getElementById('upload-rom').disabled = false;
+        setStatus('Javatari ready · loading homebrew', true);
+        loadBuiltinROM();
+        setTimeout(() => setStatus('Console running · homebrew loaded', true), 900);
+      } else if (performance.now() - startedAt > 18000) {
+        clearInterval(readyTimer);
+        setStatus('Emulator failed to start · open debug panel');
+        toast('Javatari did not initialize. Check your internet connection and the debug panel.');
+        document.getElementById('toggle-engine').click();
+      }
+    }, 100);
+  </script>
 </body>
 </html>
