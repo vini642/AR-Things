@@ -1,9 +1,0 @@
-{
-  "name": "4d-game-engine",
-  "version": "0.5.1",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "test": "node --test"
-  }
-}
