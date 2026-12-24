@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#050b13">
-<title>Nova AR-VR v0.7 — Spatial UI</title>
+<title>Nova AR-VR v0.8 — Spatial UI</title>
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#03070c;color:#eafaff;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
@@ -24,17 +24,17 @@
   #setup.hidden{display:none}
   #showSetup{position:fixed;z-index:9;top:8px;left:50%;transform:translateX(-50%);display:none;padding:6px 10px;font-size:10px;opacity:.8}
   #showSetup.visible{display:block}
-  #hint{position:fixed;z-index:8;bottom:8px;left:50%;transform:translateX(-50%);padding:5px 9px;border-radius:20px;background:#07121dcc;border:1px solid #315064;color:#cde5ef;font-size:10px;white-space:nowrap;pointer-events:none}
+  .reticle{position:absolute;z-index:6;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);border:1.5px solid rgba(235,250,255,.8);border-radius:50%;box-shadow:0 0 5px #000;pointer-events:none;transition:transform .12s,border-color .12s,box-shadow .12s}\n  .reticle::after{content:"";position:absolute;left:50%;top:50%;width:3px;height:3px;transform:translate(-50%,-50%);border-radius:50%;background:#eafaff}\n  .reticle::before{content:"";position:absolute;inset:-6px;border-radius:50%;background:conic-gradient(#67e8f9 var(--dwell,0%),rgba(255,255,255,.14) 0);mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1px));opacity:0}\n  .reticle.dwell{transform:translate(-50%,-50%) scale(1.35);border-color:#67e8f9;box-shadow:0 0 12px #67e8f9}\n  .reticle.dwell::before{opacity:1}\n  #hint{position:fixed;z-index:8;bottom:8px;left:50%;transform:translateX(-50%);padding:5px 9px;border-radius:20px;background:#07121dcc;border:1px solid #315064;color:#cde5ef;font-size:10px;white-space:nowrap;pointer-events:none}
 </style>
 </head>
 <body>
 <div id="stage">
-  <section class="eye"><video id="videoL" autoplay muted playsinline></video><canvas class="scene" id="glL"></canvas></section>
-  <section class="eye"><video id="videoR" autoplay muted playsinline></video><canvas class="scene" id="glR"></canvas></section>
+  <section class="eye"><video id="videoL" autoplay muted playsinline></video><canvas class="scene" id="glL"></canvas><div class="reticle"></div></section>
+  <section class="eye"><video id="videoR" autoplay muted playsinline></video><canvas class="scene" id="glR"></canvas><div class="reticle"></div></section>
 </div>
 <div id="setup">
-  <h1>Nova AR-VR v0.7 🥽</h1>
-  <p>Real 3D spatial windows. Gyroscope mode tracks rotation (including roll). The optional 6DoF AR mode uses WebXR/ARCore to track phone position too, when supported.</p>
+  <h1>Nova AR-VR v0.8 🥽</h1>
+  <p>Smaller 3D floating windows. With the gyroscope enabled, look at a Control Center button for 1.2 seconds to select it, or tap the button. The optional 6DoF mode needs WebXR/ARCore support.</p>
   <div class="actions">
     <button class="primary" id="cameraBtn">Start camera</button>
     <button id="gyroBtn">Enable gyroscope</button>
@@ -46,13 +46,15 @@
   <div id="status">Start the camera, then enable motion. 6DoF is optional and requires HTTPS + WebXR/ARCore support.</div>
 </div>
 <button id="showSetup">SYSTEM MENU</button>
-<div id="hint">3D spatial panels · rotate to look around · 6DoF movement needs WebXR/ARCore support</div>
+<div id="hint">Smaller floating windows · look at a button for 1.2s or tap it · 6DoF needs WebXR/ARCore</div>
 
 <script>
 (() => {
   const videos=[document.getElementById('videoL'),document.getElementById('videoR')];
   const canvases=[document.getElementById('glL'),document.getElementById('glR')];
   const status=document.getElementById('status');
+  const hint=document.getElementById('hint');
+  const defaultHint='Smaller floating windows · look at a button for 1.2s or tap it · 6DoF needs WebXR/ARCore';
   const setStatus=s=>status.textContent=s;
   let stream=null,gyroEnabled=false,showPanels=true;
   let referenceOrientation=null;
@@ -60,6 +62,8 @@
   let smoothForward=[0,0,-1], smoothUp=[0,1,0];
   let lastTick=0;
   let xrSession=null, xrMode=false, xrOrigin=null;
+  let gazeTarget=null,gazeElapsed=0,gazeFired=null;
+  const reticles=[...document.querySelectorAll('.reticle')];
   const renderers=[];
 
   const vs=`#version 300 es
@@ -122,22 +126,22 @@
     x.strokeStyle='rgba(103,232,249,.85)';x.lineWidth=3;x.strokeRect(2,2,636,416);
     x.fillStyle='#67e8f9';x.fillRect(0,0,640,48);
     x.fillStyle='#05202d';x.font='bold 23px system-ui';x.fillText('◆  '+title,22,32);
-    x.fillStyle='#ccebf4';x.font='18px system-ui';
+    x.fillStyle='#ccebf4';x.font='22px system-ui';
     lines.forEach((line,i)=>x.fillText(line,24,82+i*31));
     if(buttons){
       buttons.forEach((b,i)=>{
         const col=i%2,row=Math.floor(i/2),bx=24+col*300,by=205+row*72;
         x.fillStyle='rgba(15,91,115,.9)';x.fillRect(bx,by,270,54);
         x.strokeStyle='#67e8f9';x.lineWidth=2;x.strokeRect(bx,by,270,54);
-        x.fillStyle='#effcff';x.font='bold 18px system-ui';x.fillText(b, bx+14,by+34);
+        x.fillStyle='#effcff';x.font='bold 22px system-ui';x.fillText(b, bx+14,by+34);
       });
     }
     return c;
   }
   const panels=[
-    {id:'status',pos:[-1.25,1.05,-3.8],size:[1.55,.9],texture:makePanelTexture('NOVA / ROOM STATUS',['PASSTHROUGH CAMERA','GYROSCOPE · 3DOF','WORLD-SPACE UI'])},
-    {id:'control',pos:[0,0,-3.2],size:[2.15,1.42],texture:makePanelTexture('CONTROL CENTER',['Tap a button to operate the headset','Panels are real 3D planes in the scene'],['START CAMERA','ENABLE GYRO','RECENTER VIEW','TOGGLE HUD','FULLSCREEN'])},
-    {id:'media',pos:[1.45,-1.0,-4.2],size:[1.45,.85],texture:makePanelTexture('MEDIA SPACE',['Virtual display surface','Media app support: future build'])}
+    {id:'status',pos:[-.88,.7,-3.4],size:[.68,.43],texture:makePanelTexture('NOVA / ROOM STATUS',['PASSTHROUGH CAMERA','GYROSCOPE · 3DOF','WORLD-SPACE UI'])},
+    {id:'control',pos:[0,0,-2.8],size:[.98,.65],texture:makePanelTexture('CONTROL CENTER',['Tap a button to operate the headset','Panels are real 3D planes in the scene'],['START CAMERA','ENABLE GYRO','RECENTER VIEW','TOGGLE SIDE PANELS','FULLSCREEN'])},
+    {id:'media',pos:[.95,-.62,-3.6],size:[.72,.43],texture:makePanelTexture('MEDIA SPACE',['Virtual display surface','Media app support: future build'])}
   ];
 
   function init(canvas){
@@ -178,8 +182,8 @@
     gl.useProgram(r.program);
     gl.uniformMatrix4fv(r.projection,false,projectionMatrix);
     gl.uniformMatrix4fv(r.view,false,viewMatrixValue);
-    gl.uniform1f(r.alpha,showPanels?1:0);
     r.meshes.forEach(mesh=>{
+      gl.uniform1f(r.alpha,(showPanels||mesh.panel.id==='control')?1:0);
       gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer);
       gl.enableVertexAttribArray(r.pos);gl.vertexAttribPointer(r.pos,3,gl.FLOAT,false,20,0);
       gl.enableVertexAttribArray(r.uv);gl.vertexAttribPointer(r.uv,2,gl.FLOAT,false,20,12);
@@ -201,6 +205,7 @@
     const smooth=Math.min(1,dt*12);
     smoothForward=blendDirection(smoothForward,targetForward,smooth);
     smoothUp=blendDirection(smoothUp,targetUp,smooth);
+    updateGaze(dt);
     renderers.forEach((r,i)=>{
       const {gl}=r,w=canvases[i].width,h=canvases[i].height;
       gl.viewport(0,0,w,h);
@@ -344,41 +349,91 @@
       if(!stream)startCamera();
     }
   }
-  function togglePanels(){showPanels=!showPanels;setStatus(showPanels?'3D windows visible.':'3D windows hidden.');}
+  function togglePanels(){showPanels=!showPanels;setStatus(showPanels?'Side panels visible.':'Side panels hidden. Control Center stays available.');}
   const actions={
     'START CAMERA':startCamera,'ENABLE GYRO':enableGyro,'RECENTER VIEW':recenter,
-    'TOGGLE HUD':togglePanels,'FULLSCREEN':fullscreen
+    'TOGGLE SIDE PANELS':togglePanels,'FULLSCREEN':fullscreen
   };
 
-  // Project world-space button centers to screen coordinates for touch selection.
-  function project(point,canvas){
-    const [x,y,z]=point;
-    const vm=viewMatrix(smoothForward,smoothUp);
-    const vx=vm[0]*x+vm[4]*y+vm[8]*z;
-    const vy=vm[1]*x+vm[5]*y+vm[9]*z;
-    const vz=vm[2]*x+vm[6]*y+vm[10]*z;
-    if(vz<=.08)return null;
-    const aspect=canvas.width/canvas.height,f=1/Math.tan(72*Math.PI/360);
-    const nx=(vx*f/aspect)/vz,ny=(vy*f)/vz;
-    return {x:(nx+1)*.5*canvas.clientWidth,y:(1-ny)*.5*canvas.clientHeight};
+  // The menu is a real plane in 3D. Cast a ray from the viewer through
+  // either a touch point or the center reticle and test where it hits the plane.
+  const buttonLabels=['START CAMERA','ENABLE GYRO','RECENTER VIEW','TOGGLE SIDE PANELS','FULLSCREEN'];
+  function cameraBasis(){
+    const forward=normalize3(smoothForward);
+    const right=normalize3(cross3(forward,smoothUp));
+    const up=normalize3(cross3(right,forward));
+    return {forward,right,up};
+  }
+  function rayFromScreen(canvas,x,y){
+    const nx=2*x/canvas.clientWidth-1;
+    const ny=1-2*y/canvas.clientHeight;
+    const aspect=canvas.clientWidth/canvas.clientHeight;
+    const f=1/Math.tan(72*Math.PI/360);
+    const {forward,right,up}=cameraBasis();
+    return normalize3([
+      forward[0]+right[0]*(nx*aspect/f)+up[0]*(ny/f),
+      forward[1]+right[1]*(nx*aspect/f)+up[1]*(ny/f),
+      forward[2]+right[2]*(nx*aspect/f)+up[2]*(ny/f)
+    ]);
+  }
+  function buttonAtRay(origin,direction){
+    const panel=panels.find(p=>p.id==='control');
+    const [cx,cy,cz]=panel.pos,[w,h]=panel.size;
+    if(Math.abs(direction[2])<.0001)return null;
+    const distance=(cz-origin[2])/direction[2];
+    if(distance<=0)return null;
+    const hitX=origin[0]+direction[0]*distance;
+    const hitY=origin[1]+direction[1]*distance;
+    const u=(hitX-(cx-w/2))/w*640;
+    const v=(cy+h/2-hitY)/h*420;
+    if(u<0||u>640||v<0||v>420)return null;
+
+    for(let i=0;i<buttonLabels.length;i++){
+      const col=i%2,row=Math.floor(i/2);
+      const bx=24+col*300,by=205+row*72;
+      if(u>=bx&&u<=bx+270&&v>=by&&v<=by+54)return buttonLabels[i];
+    }
+    return null;
+  }
+  function updateGaze(dt){
+    if(!gyroEnabled){
+      gazeTarget=null;gazeElapsed=0;gazeFired=null;
+      reticles.forEach(r=>{r.classList.remove('dwell');r.style.setProperty('--dwell','0%');});
+      hint.textContent=defaultHint;
+      return;
+    }
+    const target=buttonAtRay([0,0,0],smoothForward);
+    if(target!==gazeTarget){
+      gazeTarget=target;gazeElapsed=0;gazeFired=null;
+    }
+    if(target){
+      reticles.forEach(r=>{r.classList.add('dwell');r.style.setProperty('--dwell',Math.min(100,gazeElapsed/1.2*100)+'%');});
+      hint.textContent=gazeFired===target?'Selected: '+target:'Hold gaze on '+target+' · '+Math.max(0,1.2-gazeElapsed).toFixed(1)+'s';
+      if(gazeFired!==target){
+        gazeElapsed+=dt;
+        reticles.forEach(r=>r.style.setProperty('--dwell',Math.min(100,gazeElapsed/1.2*100)+'%'));
+        if(gazeElapsed>=1.2){
+          gazeFired=target;
+          actions[target]();
+        }
+      }
+    }else{
+      gazeElapsed=0;gazeFired=null;
+      reticles.forEach(r=>{r.classList.remove('dwell');r.style.setProperty('--dwell','0%');});
+      hint.textContent=defaultHint;
+    }
   }
   function handleTap(event){
     const canvas=event.currentTarget,rect=canvas.getBoundingClientRect();
     const x=event.clientX-rect.left,y=event.clientY-rect.top;
-    const panel=panels.find(p=>p.id==='control');
-    const [cx,cy,cz]=panel.pos,[w,h]=panel.size;
-    const hit=project([cx,cy,cz],canvas);if(!hit)return;
-    const sx=w/640*canvas.clientWidth,sy=h/420*canvas.clientHeight;
-    const left=hit.x-sx/2,top=hit.y-sy/2;
-    const col=Math.floor((x-left-24/640*sx)/(300/640*sx));
-    const row=Math.floor((y-top-205/420*sy)/(72/420*sy));
-    if(x<left||x>left+sx||y<top||y>top+sy)return;
-    const idx=row*2+col;
-    const labels=['START CAMERA','ENABLE GYRO','RECENTER VIEW','TOGGLE HUD','FULLSCREEN'];
-    const bx=24+(idx%2)*300,by=205+Math.floor(idx/2)*72;
-    if(idx>=0&&idx<labels.length&&x>=left+bx/640*sx&&x<=left+(bx+270)/640*sx&&y>=top+by/420*sy&&y<=top+(by+54)/420*sy)actions[labels[idx]]();
+    const ray=rayFromScreen(canvas,x,y);
+    const target=buttonAtRay([0,0,0],ray);
+    if(target)actions[target]();
   }
-  canvases.forEach(c=>c.addEventListener('pointerup',handleTap));
+  canvases.forEach(c=>{
+    c.addEventListener('pointerup',handleTap);
+    c.style.touchAction='none';
+  });
   document.getElementById('cameraBtn').onclick=startCamera;
   document.getElementById('gyroBtn').onclick=enableGyro;
   document.getElementById('xrBtn').onclick=startSixDof;
