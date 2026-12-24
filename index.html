@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <title>AR Golf — M4.3 Track Builder</title>
+  <title>AR Golf — M4.4 Track Builder</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; }
     * { box-sizing: border-box; }
@@ -59,6 +59,7 @@
       <div class="small">Build one connected path. Each piece snaps to the previous piece's exit.</div>
       <select id="pieceType" aria-label="Track piece">
         <option value="start">Starting platform</option>
+        <option value="end">End platform</option>
         <option value="straight">Straight track</option>
         <option value="curveLeft">Wide curve — left 90°</option>
         <option value="curveRight">Wide curve — right 90°</option>
@@ -76,7 +77,7 @@
         <button id="placeBallMode" class="secondary">◎ Place ball</button>
         <button id="placeHoleMode" class="secondary">⚑ Place hole</button>
       </div>
-      <div id="editorHelp" class="small">Start with a starting platform, then add straights, curves and ramps. Tap a track floor to position the ball or hole.</div>
+      <div id="editorHelp" class="small">Start with a starting platform, build your connected course, then add an end platform. Place the ball and hole on any track floor.</div>
     </div>
     <div id="aimHud">Aim by pointing your phone</div>
     <div class="panel" id="powerHud"><strong id="powerLabel">Shot power 0%</strong><div class="powerTrack"><div id="powerFill"></div></div></div>
@@ -336,8 +337,26 @@
       const root = new THREE.Group();
       root.position.copy(entry);
       root.rotation.y = heading;
-      const turf = new THREE.MeshStandardMaterial({ color: 0x63ad55, roughness: 0.96, side: THREE.DoubleSide });
-      const trim = new THREE.MeshStandardMaterial({ color: 0xe0d8bd, roughness: 0.78 });
+      // Procedural textures keep the prototype self-contained (no external image downloads).
+      const turfCanvas = document.createElement('canvas');
+      turfCanvas.width = turfCanvas.height = 256;
+      const tc = turfCanvas.getContext('2d');
+      tc.fillStyle = '#4f9147'; tc.fillRect(0,0,256,256);
+      for (let i=0;i<1800;i++) {
+        const x=Math.random()*256, y=Math.random()*256, h=3+Math.random()*9;
+        tc.strokeStyle = Math.random()>.5 ? 'rgba(177,218,112,.42)' : 'rgba(24,70,34,.35)';
+        tc.lineWidth=1; tc.beginPath(); tc.moveTo(x,y); tc.lineTo(x-1,y-h); tc.stroke();
+      }
+      const turfTexture = new THREE.CanvasTexture(turfCanvas);
+      turfTexture.wrapS = turfTexture.wrapT = THREE.RepeatWrapping;
+      turfTexture.repeat.set(2,2);
+      const turf = new THREE.MeshStandardMaterial({ color: 0xffffff, map:turfTexture, roughness: 0.96, side: THREE.DoubleSide });
+      const woodCanvas = document.createElement('canvas'); woodCanvas.width=256; woodCanvas.height=64;
+      const wc=woodCanvas.getContext('2d'); wc.fillStyle='#967044'; wc.fillRect(0,0,256,64);
+      for(let y=5;y<64;y+=12){wc.strokeStyle='rgba(48,27,12,.32)';wc.lineWidth=2;wc.beginPath();wc.moveTo(0,y);wc.bezierCurveTo(70,y-5,150,y+5,256,y);wc.stroke();}
+      const woodTexture=new THREE.CanvasTexture(woodCanvas);
+      woodTexture.wrapS=woodTexture.wrapT=THREE.RepeatWrapping; woodTexture.repeat.set(2,1);
+      const trim = new THREE.MeshStandardMaterial({ color: 0xffffff, map:woodTexture, roughness: 0.78 });
       const dark = new THREE.MeshStandardMaterial({ color: 0x355d36, roughness: 0.9 });
       const accent = new THREE.MeshStandardMaterial({ color: 0xf1f0df, roughness: 0.65 });
       const path = [];
@@ -355,7 +374,10 @@
 
       if (type === 'start') {
         width = 1.28;
-        addLinePath(1.25, () => 0, 10);
+        addLinePath(1.25, () => 0, 14);
+      } else if (type === 'end') {
+        width = 1.28;
+        addLinePath(1.0, () => 0, 14);
       } else if (type === 'straight') {
         addLinePath(1.0, () => 0, 10);
       } else if (type === 'curveLeft' || type === 'curveRight') {
@@ -426,7 +448,7 @@
           root.userData._railColliders = root.userData._railColliders || [];
           root.userData._railColliders.push({
             kind: 'capsule', ax: wa.x, az: wa.z, bx: wb.x, bz: wb.z,
-            y: (wa.y + wb.y) / 2, radius: RAIL_THICKNESS / 2
+            y: (wa.y + wb.y) / 2, radius: Math.max(0.075, RAIL_THICKNESS * 0.9)
           });
         }
       };
@@ -442,6 +464,18 @@
         teeDot.rotation.x = -Math.PI / 2;
         teeDot.position.set(0, 0.016, -0.12);
         root.add(teeDot);
+      }
+
+      if (type === 'end') {
+        // End platform closes the lane with a visible timber stop across the width.
+        const stop = new THREE.Mesh(new THREE.BoxGeometry(width, 0.16, 0.10), trim);
+        stop.position.set(0, 0.09, -0.94);
+        root.add(stop);
+        const a=transformTrackPoint({x:-width/2,y:0.09,z:-0.94},entry,heading);
+        const b=transformTrackPoint({x: width/2,y:0.09,z:-0.94},entry,heading);
+        root.userData._railColliders.push({kind:'capsule',ax:a.x,az:a.z,bx:b.x,bz:b.z,y:0.09,radius:0.09});
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(width*0.72,0.012,0.025),accent);
+        stripe.position.set(0,0.18,-0.80); root.add(stripe);
       }
 
       // Obstacle models are centered on their own fully-floored segment.
@@ -485,6 +519,10 @@
 
     function addNextPiece() {
       if (!course) return;
+      if (placedPieces.length && placedPieces[placedPieces.length-1].userData.pieceType === 'end') {
+        editorHelp.textContent = 'The end platform closes the course. Undo it before adding more pieces.';
+        return;
+      }
       if (pieceType.value === 'start' && placedPieces.length > 0) {
         editorHelp.textContent = 'The starting platform can only be the first piece. Choose another piece to continue.';
         return;
