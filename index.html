@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <title>AR Golf — M4 Track Builder</title>
+  <title>AR Golf — M4.3 Track Builder</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; }
     * { box-sizing: border-box; }
@@ -16,6 +16,7 @@
     button { pointer-events:auto; touch-action:manipulation; border:0; border-radius:13px; padding:12px 15px; color:#102018; background:#b8f36b; font:600 14px system-ui; }
     button.secondary { color:white; background:#ffffff20; border:1px solid #ffffff30; }
     button:disabled { opacity:.45; }
+    .editorActions button.active { color:#102018; background:#b8f36b; border:0; }
     #status { font-size:12px; color:#d4e3d9; }
     #scaleBox { min-width:155px; }
     #scaleBox label { display:flex; justify-content:space-between; font-size:12px; margin-bottom:7px; color:#e4eee7; }
@@ -32,7 +33,7 @@
     #gameHud { position:absolute; top:82px; right:14px; display:none; text-align:right; }
     .small { font-size:11px; color:#c4d2c9; }
     #editorToggle { min-width:118px; }
-    #editorPanel { position:absolute; left:14px; bottom:170px; width:min(290px, calc(100vw - 28px)); display:none; pointer-events:auto; }
+    #editorPanel { position:absolute; left:14px; bottom:170px; width:min(340px, calc(100vw - 28px)); max-height:min(58vh, 520px); overflow:auto; display:none; pointer-events:auto; }
     #editorPanel select { width:100%; margin:8px 0; padding:10px; border-radius:10px; color:white; background:#26372c; border:1px solid #ffffff30; font:500 14px system-ui; }
     .editorActions { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
     .editorActions button { padding:10px 8px; }
@@ -52,25 +53,30 @@
     </div>
     <div id="hint">Start AR, then slowly move your phone to scan a surface.</div>
     <div id="reticle"></div>
-    <div class="panel" id="gameHud"><strong id="strokes">Strokes: 0</strong><div class="small" id="gameMessage">Hold anywhere to shoot</div></div>
+    <div class="panel" id="gameHud"><strong id="strokes">Strokes: 0</strong><div class="small" id="gameMessage">Build a track, then place ball and hole</div></div>
     <div class="panel" id="editorPanel">
       <strong>🛠 Track Editor</strong>
-      <div class="small">Choose a piece and add it to the end of your track. Pieces connect automatically.</div>
+      <div class="small">Build one connected path. Each piece snaps to the previous piece's exit.</div>
       <select id="pieceType" aria-label="Track piece">
+        <option value="start">Starting platform</option>
         <option value="straight">Straight track</option>
-        <option value="curve">Curved rail</option>
-        <option value="ramp">Ramp</option>
-        <option value="bridge">Bridge</option>
-        <option value="wall">Obstacle wall</option>
-        <option value="bumper">Bumper</option>
+        <option value="curveLeft">Wide curve — left 90°</option>
+        <option value="curveRight">Wide curve — right 90°</option>
+        <option value="rampUp">Ramp — up</option>
+        <option value="rampDown">Ramp — down</option>
+        <option value="bridge">Arched bridge</option>
+        <option value="wall">Cross-track obstacle</option>
+        <option value="bumper">Bumper obstacle</option>
       </select>
       <div class="editorActions">
-        <button id="armPiece">＋ Add next piece</button>
-        <button id="rotatePiece" class="secondary">↻ Rotate</button>
+        <button id="armPiece">＋ Add piece</button>
+        <button id="rotatePiece" class="secondary">↻ Rotate start</button>
         <button id="undoPiece" class="secondary" disabled>↶ Undo</button>
         <button id="redoPiece" class="secondary" disabled>↷ Redo</button>
+        <button id="placeBallMode" class="secondary">◎ Place ball</button>
+        <button id="placeHoleMode" class="secondary">⚑ Place hole</button>
       </div>
-      <div id="editorHelp" class="small">Your track starts blank. Add pieces one after another.</div>
+      <div id="editorHelp" class="small">Start with a starting platform, then add straights, curves and ramps. Tap a track floor to position the ball or hole.</div>
     </div>
     <div id="aimHud">Aim by pointing your phone</div>
     <div class="panel" id="powerHud"><strong id="powerLabel">Shot power 0%</strong><div class="powerTrack"><div id="powerFill"></div></div></div>
@@ -136,15 +142,23 @@
     const rotatePieceButton = document.querySelector('#rotatePiece');
     const undoPieceButton = document.querySelector('#undoPiece');
     const redoPieceButton = document.querySelector('#redoPiece');
+    const placeBallModeButton = document.querySelector('#placeBallMode');
+    const placeHoleModeButton = document.querySelector('#placeHoleMode');
     const editorHelp = document.querySelector('#editorHelp');
-    let editorOpen = false, editorArmed = false, pieceRotation = 0;
-    let trackCursor = new THREE.Vector3(0, 0, 1.05);
-    const placedPieces = [], redoPieces = [], obstacleColliders = [];
+    let editorOpen = false, placementMode = null, startHeading = 0, trackHeading = 0;
+    let trackCursor = new THREE.Vector3(0, 0, 0);
+    const placedPieces = [], redoPieces = [], obstacleColliders = [], trackSurfaces = [], trackFloorMeshes = [];
 
     let renderer, scene, camera, session, hitTestSource, viewerSpace;
-    let reticle, course, ball, hasHit = false, placed = false;
+    let reticle, course, ball, holeGroup, hasHit = false, placed = false;
     const ballRadius = 0.02135;
+    const ballStartPosition = new THREE.Vector3();
+    const holePosition = new THREE.Vector3();
     const ballState = { velocity: new THREE.Vector3(), charging: false, chargeStart: 0, strokes: 0, holed: false };
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    const TRACK_WIDTH = 0.96, TRACK_HALF_WIDTH = TRACK_WIDTH / 2;
+    const RAIL_HEIGHT = 0.13, RAIL_THICKNESS = 0.065, BUILD_LIMIT = 18;
     const powerHud = document.querySelector('#powerHud');
     const aimHud = document.querySelector('#aimHud');
     const powerFill = document.querySelector('#powerFill');
@@ -161,49 +175,57 @@
     function setStatus(message) { statusText.textContent = message; }
 
     function makeCourse() {
+      // No prebuilt practice lane: the editor starts with an actually empty course.
       const group = new THREE.Group();
-      // Simple first-pass putting lane. Dimensions are in metres before scaling.
-      const green = new THREE.Mesh(
-        new THREE.BoxGeometry(1.8, 0.035, 3.6),
-        new THREE.MeshStandardMaterial({ color: 0x4b9b45, roughness: 0.95 })
+      const ballMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(ballRadius, 28, 20),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.24, metalness: 0.015 })
       );
-      green.position.y = 0.018;
-      group.add(green);
-      const edgeMaterial = new THREE.MeshStandardMaterial({ color: 0xe6dfc5, roughness: 0.8 });
-      for (const x of [-0.92, 0.92]) {
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.12, 3.7), edgeMaterial);
-        wall.position.set(x, 0.075, 0);
-        group.add(wall);
-      }
-      for (const z of [-1.82, 1.82]) {
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 0.07), edgeMaterial);
-        wall.position.set(0, 0.075, z);
-        group.add(wall);
-      }
+      ballMesh.position.set(0, ballRadius, 0);
+      ballMesh.visible = false;
+      ballMesh.userData.isGolfBall = true;
+      group.add(ballMesh);
+      ball = ballMesh;
+      window.__arGolfBall = ballMesh;
 
-      const hole = new THREE.Mesh(
+      holeGroup = new THREE.Group();
+      const cup = new THREE.Mesh(
         new THREE.CircleGeometry(0.054, 32),
-        new THREE.MeshBasicMaterial({ color: 0x101713 })
+        new THREE.MeshBasicMaterial({ color: 0x101713, side: THREE.DoubleSide })
       );
-      hole.rotation.x = -Math.PI / 2;
-      hole.position.set(0.48, 0.039, -1.25);
-      group.add(hole);
-
-      const ball = new THREE.Mesh(
-        new THREE.SphereGeometry(0.02135, 24, 16),
-        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.02 })
+      cup.rotation.x = -Math.PI / 2;
+      cup.position.y = 0.008;
+      holeGroup.add(cup);
+      const rim = new THREE.Mesh(
+        new THREE.RingGeometry(0.054, 0.068, 32),
+        new THREE.MeshStandardMaterial({ color: 0xe9e4cf, roughness: 0.65, side: THREE.DoubleSide })
       );
-      ball.position.set(0, 0.035 + ballRadius, 1.15);
-      group.add(ball);
-      window.__arGolfBall = ball;
+      rim.rotation.x = -Math.PI / 2;
+      rim.position.y = 0.012;
+      holeGroup.add(rim);
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.009, 0.009, 0.52, 8),
+        new THREE.MeshStandardMaterial({ color: 0xf5f5f5 })
+      );
+      pole.position.set(0, 0.27, 0);
+      holeGroup.add(pole);
+      const flagGeometry = new THREE.BufferGeometry();
+      flagGeometry.setAttribute('position', new THREE.Float32BufferAttribute([
+        0, 0.49, 0, 0.25, 0.42, 0, 0, 0.35, 0
+      ], 3));
+      flagGeometry.computeVertexNormals();
+      const flag = new THREE.Mesh(flagGeometry, new THREE.MeshBasicMaterial({ color: 0xffd34e, side: THREE.DoubleSide }));
+      holeGroup.add(flag);
+      holeGroup.visible = false;
+      group.add(holeGroup);
 
-      // A subtle direction guide follows the phone's current facing direction.
       const guideGeometry = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -0.85)
       ]);
       aimLine = new THREE.Line(guideGeometry, new THREE.LineDashedMaterial({ color: 0xd9ff9b, dashSize: 0.10, gapSize: 0.055, transparent: true, opacity: 0.9 }));
       aimLine.computeLineDistances();
       aimLine.position.set(0, 0.012, 0);
+      aimLine.visible = false;
       group.add(aimLine);
       aimHead = new THREE.Mesh(
         new THREE.ConeGeometry(0.045, 0.12, 12),
@@ -211,48 +233,37 @@
       );
       aimHead.rotation.x = -Math.PI / 2;
       aimHead.position.set(0, 0.012, -0.88);
+      aimHead.visible = false;
       group.add(aimHead);
       aimGuide = { line: aimLine, head: aimHead };
       window.__arGolfAimGuide = aimGuide;
-
-      const flagPole = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.012, 0.012, 0.65, 8),
-        new THREE.MeshStandardMaterial({ color: 0xffffff })
-      );
-      flagPole.position.set(0.48, 0.36, -1.25);
-      group.add(flagPole);
-      const flag = new THREE.Mesh(
-        new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(0, 0.65, 0), new THREE.Vector3(0.32, 0.55, 0), new THREE.Vector3(0, 0.45, 0)
-        ]),
-        new THREE.LineBasicMaterial({ color: 0xffd34e })
-      );
-      flag.position.set(0.48, 0.36, -1.25);
-      group.add(flag);
-      // Keep a reference to the original practice lane so the editor can start clean.
-      group.userData.starterLane = group.children.slice(0, 5);
       return group;
     }
 
     function refreshEditorButtons() {
       undoPieceButton.disabled = placedPieces.length === 0;
       redoPieceButton.disabled = redoPieces.length === 0;
-      armPieceButton.textContent = editorArmed ? 'Cancel placement' : '＋ Place piece';
+      placeBallModeButton.classList.toggle('active', placementMode === 'ball');
+      placeHoleModeButton.classList.toggle('active', placementMode === 'hole');
     }
 
     function clearTrack() {
-      // Remove the original prebuilt green and four perimeter walls as well as
-      // any pieces from a previous editing session. Keep the ball, cup and flag.
-      if (course?.userData.starterLane) {
-        for (const object of course.userData.starterLane) course.remove(object);
-        course.userData.starterLane = [];
-      }
       for (const piece of placedPieces) course?.remove(piece);
       placedPieces.length = 0;
       redoPieces.length = 0;
       obstacleColliders.length = 0;
-      trackCursor.set(0, 0, 1.05);
-      editorArmed = false;
+      trackSurfaces.length = 0;
+      trackFloorMeshes.length = 0;
+      trackCursor.set(0, 0, 0);
+      trackHeading = startHeading;
+      placementMode = null;
+      if (ball) ball.visible = false;
+      if (holeGroup) holeGroup.visible = false;
+      if (aimGuide) { aimGuide.line.visible = false; aimGuide.head.visible = false; }
+      ballState.velocity.set(0, 0, 0);
+      ballState.charging = false;
+      ballState.holed = false;
+      powerHud.style.display = 'none';
       refreshEditorButtons();
     }
 
@@ -262,137 +273,285 @@
       editorPanel.style.display = editorOpen ? 'block' : 'none';
       editorToggle.textContent = editorOpen ? '✕ Close editor' : '🛠 Track Editor';
       if (editorOpen && !wasOpen) {
-        clearTrack();
-        editorHelp.textContent = 'Blank course! Add your first piece to begin building.';
+        // The new course is blank on first entry. Reopening the editor must preserve
+        // the player's built path so they can continue building or reposition markers.
+        if (!course.userData.editorInitialized) {
+          clearTrack();
+          course.userData.editorInitialized = true;
+          pieceType.value = 'start';
+          editorHelp.textContent = 'Blank build area. Add a Starting platform first, then connect more pieces.';
+          gameMessage.textContent = 'Build your course, then place the ball and hole on its track.';
+        } else {
+          pieceType.value = placedPieces.length ? 'straight' : 'start';
+          editorHelp.textContent = `Your course is still here (${placedPieces.length} pieces). Add to it or reposition the ball and hole.`;
+        }
       }
       if (!editorOpen) {
-        editorArmed = false;
+        placementMode = null;
         refreshEditorButtons();
       }
     }
 
-    function makePiece(type, x, z, rotation) {
-      const root = new THREE.Group();
-      root.position.set(x, 0.04, z);
-      root.rotation.y = rotation;
-      const turf = new THREE.MeshStandardMaterial({ color: 0x69b85b, roughness: 0.9 });
-      const trim = new THREE.MeshStandardMaterial({ color: 0xd9d0ad, roughness: 0.8 });
-      const dark = new THREE.MeshStandardMaterial({ color: 0x355d36, roughness: 0.9 });
-      const colliderList = [];
-      const railH = 0.12, railT = 0.055, width = 0.72, half = width / 2;
-      const addBox = (w,h,d,px,py,pz,mat) => {
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
-        mesh.position.set(px,py,pz); root.add(mesh); return mesh;
-      };
-      const addRail = (px,pz,w,d,angle=0) => {
-        const mesh = addBox(w,railH,d,px,railH/2,pz,trim);
-        mesh.rotation.y = angle;
-        colliderList.push({kind:'box', x:x + px*Math.cos(rotation)+pz*Math.sin(rotation),
-          z:z - px*Math.sin(rotation)+pz*Math.cos(rotation), halfX:w/2, halfZ:d/2,
-          rotation:rotation+angle});
-      };
-      const addDeck = (length=0.78, y=0) => addBox(width,0.035,length,0,y+0.0175,0,turf);
+    function transformTrackPoint(point, entry, heading) {
+      const rotated = new THREE.Vector3(point.x, point.y, point.z)
+        .applyAxisAngle(new THREE.Vector3(0, 1, 0), heading);
+      return { x: entry.x + rotated.x, y: entry.y + rotated.y, z: entry.z + rotated.z };
+    }
 
-      if (type === 'straight') {
-        addDeck(0.78);
-        addRail(-half+railT/2,0,railT,0.84);
-        addRail( half-railT/2,0,railT,0.84);
-      } else if (type === 'curve') {
-        // Broad 90-degree bend: a quarter-annulus deck with two continuous rails.
-        const radius=0.82, inner=radius-half, outer=radius+half;
-        const shape = new THREE.Shape();
-        shape.absarc(0,0,radius+half,Math.PI/2,0,true);
-        shape.absarc(0,0,Math.max(0.08,radius-half),0,Math.PI/2,false);
-        const geom = new THREE.ShapeGeometry(shape,32);
-        const deck = new THREE.Mesh(geom,turf);
-        deck.rotation.x = -Math.PI/2; deck.position.y=0.018; root.add(deck);
-        for (const r of [inner,outer]) {
-          const pts=[];
-          for(let i=0;i<=24;i++){const a=Math.PI/2-(Math.PI/2)*i/24;pts.push(new THREE.Vector3(r*Math.cos(a),railH/2,r*Math.sin(a)));}
-          const rail = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),32,railT/2,8,false),trim);
-          root.add(rail);
-          // Short oriented boxes approximate the curved rail for ball collisions.
-          for(let i=0;i<24;i++){
-            const a1=Math.PI/2-(Math.PI/2)*i/24, a2=Math.PI/2-(Math.PI/2)*(i+1)/24;
-            const am=(a1+a2)/2, cx=r*Math.cos(am), cz=r*Math.sin(am);
-            const seg=.11, ang=am;
-            colliderList.push({kind:'box',x:x+cx*Math.cos(rotation)+cz*Math.sin(rotation),
-              z:z-cx*Math.sin(rotation)+cz*Math.cos(rotation),halfX:seg/2,halfZ:railT/2,
-              rotation:rotation+ang});
+    function addRibbonDeck(root, pathPoints, width, material) {
+      const left = [], right = [];
+      for (let i = 0; i < pathPoints.length; i++) {
+        const previous = pathPoints[Math.max(0, i - 1)];
+        const next = pathPoints[Math.min(pathPoints.length - 1, i + 1)];
+        let dx = next.x - previous.x, dz = next.z - previous.z;
+        const length = Math.hypot(dx, dz) || 1;
+        dx /= length; dz /= length;
+        const sideX = -dz, sideZ = dx;
+        const p = pathPoints[i];
+        left.push(new THREE.Vector3(p.x + sideX * width / 2, p.y + 0.006, p.z + sideZ * width / 2));
+        right.push(new THREE.Vector3(p.x - sideX * width / 2, p.y + 0.006, p.z - sideZ * width / 2));
+      }
+      const vertices = [];
+      const indices = [];
+      for (let i = 0; i < pathPoints.length; i++) {
+        vertices.push(left[i].x, left[i].y, left[i].z, right[i].x, right[i].y, right[i].z);
+        if (i < pathPoints.length - 1) {
+          const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+          indices.push(a, b, c, b, d, c);
+        }
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+      geometry.setIndex(indices);
+      geometry.computeVertexNormals();
+      const deck = new THREE.Mesh(geometry, material);
+      deck.material.side = THREE.DoubleSide;
+      deck.userData.isTrackFloor = true;
+      deck.receiveShadow = true;
+      root.add(deck);
+      return { deck, left, right };
+    }
+
+    function makePiece(type, entry, heading) {
+      const root = new THREE.Group();
+      root.position.copy(entry);
+      root.rotation.y = heading;
+      const turf = new THREE.MeshStandardMaterial({ color: 0x63ad55, roughness: 0.96, side: THREE.DoubleSide });
+      const trim = new THREE.MeshStandardMaterial({ color: 0xe0d8bd, roughness: 0.78 });
+      const dark = new THREE.MeshStandardMaterial({ color: 0x355d36, roughness: 0.9 });
+      const accent = new THREE.MeshStandardMaterial({ color: 0xf1f0df, roughness: 0.65 });
+      const path = [];
+      let width = TRACK_WIDTH;
+      let turn = 0;
+      let endLocal = new THREE.Vector3(0, 0, -1);
+
+      const addLinePath = (length, heightFn = () => 0, samples = 12) => {
+        for (let i = 0; i <= samples; i++) {
+          const u = i / samples;
+          path.push({ x: 0, y: heightFn(u), z: -length * u });
+        }
+        endLocal.set(0, heightFn(1), -length);
+      };
+
+      if (type === 'start') {
+        width = 1.28;
+        addLinePath(1.25, () => 0, 10);
+      } else if (type === 'straight') {
+        addLinePath(1.0, () => 0, 10);
+      } else if (type === 'curveLeft' || type === 'curveRight') {
+        // A true quarter-circle centerline with a generous 1.15 m radius.
+        const radius = 1.15;
+        const count = 28;
+        for (let i = 0; i <= count; i++) {
+          const t = (Math.PI / 2) * (i / count);
+          if (type === 'curveLeft') path.push({ x: -radius + radius * Math.cos(t), y: 0, z: -radius * Math.sin(t) });
+          else path.push({ x: radius - radius * Math.cos(t), y: 0, z: -radius * Math.sin(t) });
+        }
+        endLocal.set(type === 'curveLeft' ? -radius : radius, 0, -radius);
+        turn = type === 'curveLeft' ? Math.PI / 2 : -Math.PI / 2;
+      } else if (type === 'rampUp') {
+        addLinePath(1.0, u => 0.30 * u, 16);
+      } else if (type === 'rampDown') {
+        addLinePath(1.0, u => -0.30 * u, 16);
+      } else if (type === 'bridge') {
+        addLinePath(1.35, u => 0.20 * Math.sin(Math.PI * u), 20);
+      } else if (type === 'wall' || type === 'bumper') {
+        // Obstacles still sit on a complete piece of floor with both side rails.
+        addLinePath(1.0, () => 0, 10);
+      }
+
+      const { deck, left, right } = addRibbonDeck(root, path, width, turf);
+      const surfaces = [];
+      const localRails = [];
+      for (let i = 0; i < path.length; i++) {
+        localRails.push({ left: left[i].clone().setY(path[i].y + 0.006 + RAIL_HEIGHT / 2), right: right[i].clone().setY(path[i].y + 0.006 + RAIL_HEIGHT / 2) });
+        if (i < path.length - 1) {
+          const a = path[i], b = path[i + 1];
+          surfaces.push({
+            a: { ...transformTrackPoint(a, entry, heading), y: entry.y + a.y + 0.006 },
+            b: { ...transformTrackPoint(b, entry, heading), y: entry.y + b.y + 0.006 },
+            halfWidth: width / 2 - 0.012
+          });
+        }
+      }
+
+      const addRailTube = sideName => {
+        const midPts = localRails.map(pair => pair[sideName]);
+        const bottomPts = midPts.map((p, i) => new THREE.Vector3(p.x, path[i].y + 0.006, p.z));
+        const topPts = midPts.map((p, i) => new THREE.Vector3(p.x, path[i].y + 0.006 + RAIL_HEIGHT, p.z));
+        // Continuous vertical side wall follows the entire straight, curve, ramp or bridge.
+        const wallVertices = [], wallIndices = [];
+        for (let i = 0; i < bottomPts.length; i++) {
+          const b = bottomPts[i], t = topPts[i];
+          wallVertices.push(b.x, b.y, b.z, t.x, t.y, t.z);
+          if (i < bottomPts.length - 1) {
+            const a = i * 2, c = a + 2;
+            wallIndices.push(a, c, a + 1, a + 1, c, c + 1);
           }
         }
-      } else if (type === 'ramp') {
-        const len=0.9, rise=0.22;
-        const geom=new THREE.BufferGeometry();
-        geom.setAttribute('position',new THREE.Float32BufferAttribute([
-          -half,0,len/2, half,0,len/2, -half,rise,-len/2,
-          half,0,len/2, half,rise,-len/2, -half,rise,-len/2
-        ],3)); geom.computeVertexNormals();
-        const deck=new THREE.Mesh(geom,turf); root.add(deck);
-        // Side rails follow the incline, with matching collision boxes.
-        for(const sx of [-half+railT/2,half-railT/2]){
-          const rail=addBox(railT,railH,len,sx,rise/2,0,trim);
-          rail.rotation.x=Math.atan2(rise,len);
-          colliderList.push({kind:'box',x:x+sx*Math.cos(rotation),z:z-sx*Math.sin(rotation),
-            halfX:railT/2,halfZ:len/2,rotation});
+        const wallGeometry = new THREE.BufferGeometry();
+        wallGeometry.setAttribute('position', new THREE.Float32BufferAttribute(wallVertices, 3));
+        wallGeometry.setIndex(wallIndices);
+        wallGeometry.computeVertexNormals();
+        const wall = new THREE.Mesh(wallGeometry, new THREE.MeshStandardMaterial({ color: 0xd9d1b9, roughness: 0.82, side: THREE.DoubleSide }));
+        root.add(wall);
+        // Rounded top cap makes each edge read as a raised safety rail.
+        const capCurve = new THREE.CatmullRomCurve3(topPts);
+        const cap = new THREE.Mesh(new THREE.TubeGeometry(capCurve, Math.max(12, topPts.length * 2), 0.025, 7, false), trim);
+        root.add(cap);
+        for (let i = 0; i < midPts.length - 1; i++) {
+          const a = midPts[i], b = midPts[i + 1];
+          const wa = transformTrackPoint(a, entry, heading), wb = transformTrackPoint(b, entry, heading);
+          // Capsule collision runs along the full height of each side wall.
+          root.userData._railColliders = root.userData._railColliders || [];
+          root.userData._railColliders.push({
+            kind: 'capsule', ax: wa.x, az: wa.z, bx: wb.x, bz: wb.z,
+            y: (wa.y + wb.y) / 2, radius: RAIL_THICKNESS / 2
+          });
         }
-      } else if (type === 'bridge') {
-        addDeck(0.9,0.20);
-        for(const sx of [-half+railT/2,half-railT/2]) addRail(sx,0,railT,0.96);
-        for(const sx of [-0.22,0.22]) for(const sz of [-0.34,0.34])
-          addBox(0.045,0.20,0.045,sx,0.10,sz,dark);
-      } else if (type === 'wall') {
-        addBox(0.72,0.16,0.09,0,0.08,0,trim);
-        colliderList.push({kind:'box',x,z,halfX:0.36,halfZ:0.045,rotation});
-      } else if (type === 'bumper') {
-        const bumper=new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.13,0.13,20),
-          new THREE.MeshStandardMaterial({color:0xe7a83d,roughness:0.45}));
-        bumper.position.y=0.105; root.add(bumper);
-        colliderList.push({kind:'circle',x,z,radius:0.13});
+      };
+      addRailTube('left');
+      addRailTube('right');
+
+      // The starting platform has a visible tee/launch line.
+      if (type === 'start') {
+        const tee = new THREE.Mesh(new THREE.BoxGeometry(width * 0.62, 0.009, 0.025), accent);
+        tee.position.set(0, 0.014, -0.23);
+        root.add(tee);
+        const teeDot = new THREE.Mesh(new THREE.CircleGeometry(0.045, 18), accent);
+        teeDot.rotation.x = -Math.PI / 2;
+        teeDot.position.set(0, 0.016, -0.12);
+        root.add(teeDot);
       }
-      root.userData.editorPiece=true;
-      root.userData.pieceType=type;
-      root.userData.colliders=colliderList;
-      root.userData.collider=colliderList[0]||null;
+
+      // Obstacle models are centered on their own fully-floored segment.
+      const obstacleY = (u) => path[Math.min(path.length - 1, Math.round(u * (path.length - 1)))].y;
+      if (type === 'wall') {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(width - 0.12, 0.16, 0.09), trim);
+        wall.position.set(0, obstacleY(0.52) + 0.085, -0.52);
+        root.add(wall);
+        const a = transformTrackPoint({ x: -width / 2 + 0.06, y: obstacleY(0.52) + 0.085, z: -0.52 }, entry, heading);
+        const b = transformTrackPoint({ x: width / 2 - 0.06, y: obstacleY(0.52) + 0.085, z: -0.52 }, entry, heading);
+        root.userData._railColliders.push({ kind: 'capsule', ax: a.x, az: a.z, bx: b.x, bz: b.z, y: (a.y + b.y) / 2, radius: 0.045 });
+      } else if (type === 'bumper') {
+        const bump = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.15, 24), new THREE.MeshStandardMaterial({ color: 0xe4a63a, roughness: 0.43 }));
+        bump.position.set(0, obstacleY(0.52) + 0.083, -0.52);
+        root.add(bump);
+        const c = transformTrackPoint({ x: 0, y: obstacleY(0.52) + 0.083, z: -0.52 }, entry, heading);
+        root.userData._railColliders.push({ kind: 'circle', x: c.x, z: c.z, y: c.y, radius: 0.145 });
+      } else if (type === 'bridge') {
+        // Small supports make the arched bridge read as a raised piece.
+        for (const z of [-0.28, -0.68, -1.08]) {
+          const u = Math.abs(z) / 1.35;
+          const deckY = 0.20 * Math.sin(Math.PI * u);
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.055, Math.max(0.04, deckY), 0.055), dark);
+          leg.position.set(0, deckY / 2, z);
+          root.add(leg);
+        }
+      }
+
+      const endWorld = transformTrackPoint({ x: endLocal.x, y: endLocal.y, z: endLocal.z }, entry, heading);
+      root.userData.editorPiece = true;
+      root.userData.pieceType = type;
+      root.userData.surfaces = surfaces;
+      root.userData.floorMeshes = [deck];
+      root.userData.colliders = root.userData._railColliders || [];
+      delete root.userData._railColliders;
+      root.userData.exit = new THREE.Vector3(endWorld.x, endWorld.y, endWorld.z);
+      root.userData.headingDelta = turn;
+      root.userData.deckWidth = width;
       return root;
     }
 
     function addNextPiece() {
       if (!course) return;
-      const direction = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), pieceRotation);
-      const center = trackCursor.clone().addScaledVector(direction, 0.39);
-      if (Math.abs(center.x) > 0.62 || Math.abs(center.z) > 1.35) {
-        editorHelp.textContent = 'Track reached the edge of the course. Rotate to build back in another direction.';
+      if (pieceType.value === 'start' && placedPieces.length > 0) {
+        editorHelp.textContent = 'The starting platform can only be the first piece. Choose another piece to continue.';
         return;
       }
-      const piece = makePiece(pieceType.value, center.x, center.z, pieceRotation);
-      piece.userData.cursorBefore = trackCursor.clone();
-      piece.userData.cursorAfter = center.clone().addScaledVector(direction, 0.39);
+      if (pieceType.value !== 'start' && placedPieces.length === 0) {
+        editorHelp.textContent = 'Start with the Starting platform so the course has a clear tee-off point.';
+        return;
+      }
+      if (pieceType.value === 'rampDown' && trackCursor.y < 0.29) {
+        editorHelp.textContent = 'A down ramp needs an elevated track. Add a ramp up first.';
+        return;
+      }
+      const entry = trackCursor.clone();
+      const headingBefore = trackHeading;
+      const piece = makePiece(pieceType.value, entry, trackHeading);
+      const exit = piece.userData.exit;
+      if (Math.abs(exit.x) > BUILD_LIMIT || Math.abs(exit.z) > BUILD_LIMIT) {
+        editorHelp.textContent = `Build-area edge reached (${BUILD_LIMIT * 2} m across before scaling). Add a curve to turn back into the build area.`;
+        piece.geometry?.dispose?.();
+        return;
+      }
+      piece.userData.cursorBefore = entry;
+      piece.userData.headingBefore = headingBefore;
+      piece.userData.cursorAfter = exit.clone();
+      piece.userData.headingAfter = headingBefore + piece.userData.headingDelta;
       course.add(piece);
       placedPieces.push(piece);
-      trackCursor.copy(piece.userData.cursorAfter);
-      trackCursor.copy(piece.userData.cursorAfter);
+      trackCursor.copy(exit);
+      trackHeading = piece.userData.headingAfter;
       redoPieces.length = 0;
-      if (piece.userData.colliders?.length) obstacleColliders.push(...piece.userData.colliders);
+      trackSurfaces.push(...piece.userData.surfaces);
+      trackFloorMeshes.push(...piece.userData.floorMeshes);
+      obstacleColliders.push(...piece.userData.colliders);
       refreshEditorButtons();
-      editorHelp.textContent = `${pieceType.options[pieceType.selectedIndex].text} connected to the previous piece.`;
+      const label = pieceType.options[pieceType.selectedIndex].text;
+      editorHelp.textContent = `${label} connected. Build area: ${BUILD_LIMIT * 2} × ${BUILD_LIMIT * 2} m before scaling.`;
     }
 
-    function removePiece(piece, destination) {
-      if (!piece) return;
-      course.remove(piece);
-      for (const collider of (piece.userData.colliders || [])) {
+    function removePieceFromPhysics(piece) {
+      for (const surface of piece.userData.surfaces || []) {
+        const index = trackSurfaces.indexOf(surface);
+        if (index >= 0) trackSurfaces.splice(index, 1);
+      }
+      for (const floor of piece.userData.floorMeshes || []) {
+        const index = trackFloorMeshes.indexOf(floor);
+        if (index >= 0) trackFloorMeshes.splice(index, 1);
+      }
+      for (const collider of piece.userData.colliders || []) {
         const index = obstacleColliders.indexOf(collider);
         if (index >= 0) obstacleColliders.splice(index, 1);
       }
-      destination.push(piece);
+    }
+
+    function addPieceToPhysics(piece) {
+      trackSurfaces.push(...(piece.userData.surfaces || []));
+      trackFloorMeshes.push(...(piece.userData.floorMeshes || []));
+      obstacleColliders.push(...(piece.userData.colliders || []));
     }
 
     function undoPiece() {
       const piece = placedPieces.pop();
       if (!piece) return;
-      removePiece(piece, redoPieces);
+      course.remove(piece);
+      removePieceFromPhysics(piece);
+      redoPieces.push(piece);
       trackCursor.copy(piece.userData.cursorBefore);
+      trackHeading = piece.userData.headingBefore;
       refreshEditorButtons();
       editorHelp.textContent = 'Last piece removed. You can redo it.';
     }
@@ -402,8 +561,9 @@
       if (!piece) return;
       course.add(piece);
       placedPieces.push(piece);
+      addPieceToPhysics(piece);
       trackCursor.copy(piece.userData.cursorAfter);
-      if (piece.userData.colliders?.length) obstacleColliders.push(...piece.userData.colliders);
+      trackHeading = piece.userData.headingAfter;
       refreshEditorButtons();
       editorHelp.textContent = 'Piece restored.';
     }
@@ -417,104 +577,187 @@
     scaleInput.addEventListener('input', updateScale);
 
     function resetBall() {
-      if (!ball) return;
-      ball.position.set(0, 0.035 + ballRadius, 1.15);
+      if (!ball || !ball.visible) return;
+      ball.position.copy(ballStartPosition);
       ballState.velocity.set(0, 0, 0);
       ballState.holed = false;
       ballState.charging = false;
       powerHud.style.display = 'none';
-      gameMessage.textContent = 'Hold anywhere to shoot';
+      gameMessage.textContent = 'Point to aim · Hold to charge · Release to shoot';
+    }
+
+    function findTrackSurface(x, z) {
+      let best = null;
+      let bestDistanceSq = Infinity;
+      for (const segment of trackSurfaces) {
+        const dx = segment.b.x - segment.a.x;
+        const dz = segment.b.z - segment.a.z;
+        const lengthSq = dx * dx + dz * dz;
+        const t = lengthSq > 1e-10 ? THREE.MathUtils.clamp(((x - segment.a.x) * dx + (z - segment.a.z) * dz) / lengthSq, 0, 1) : 0;
+        const qx = segment.a.x + dx * t;
+        const qz = segment.a.z + dz * t;
+        const ox = x - qx, oz = z - qz;
+        const distanceSq = ox * ox + oz * oz;
+        if (distanceSq <= segment.halfWidth * segment.halfWidth && distanceSq < bestDistanceSq) {
+          bestDistanceSq = distanceSq;
+          const dy = segment.b.y - segment.a.y;
+          const tangent = new THREE.Vector3(dx, dy, dz).normalize();
+          const horizontalSide = new THREE.Vector3(-dz, 0, dx).normalize();
+          const normal = horizontalSide.clone().cross(tangent).normalize();
+          if (normal.y < 0) normal.negate();
+          best = {
+            y: segment.a.y + dy * t,
+            tangent,
+            normal,
+            distance: Math.sqrt(distanceSq),
+            halfWidth: segment.halfWidth
+          };
+        }
+      }
+      return best;
+    }
+
+    function resolveRailCollisions() {
+      for (const collider of obstacleColliders) {
+        if (Math.abs(ball.position.y - (collider.y ?? ball.position.y)) > ballRadius + 0.10) continue;
+        let qx, qz, radius;
+        if (collider.kind === 'circle') {
+          qx = collider.x; qz = collider.z; radius = collider.radius;
+        } else {
+          const dx = collider.bx - collider.ax, dz = collider.bz - collider.az;
+          const lengthSq = dx * dx + dz * dz;
+          const t = lengthSq > 1e-10 ? THREE.MathUtils.clamp(((ball.position.x - collider.ax) * dx + (ball.position.z - collider.az) * dz) / lengthSq, 0, 1) : 0;
+          qx = collider.ax + dx * t;
+          qz = collider.az + dz * t;
+          radius = collider.radius;
+        }
+        let nx = ball.position.x - qx, nz = ball.position.z - qz;
+        let distance = Math.hypot(nx, nz);
+        const minDistance = radius + ballRadius;
+        if (distance < minDistance) {
+          if (distance < 1e-6) { nx = 1; nz = 0; distance = 1; }
+          nx /= distance; nz /= distance;
+          ball.position.x = qx + nx * minDistance;
+          ball.position.z = qz + nz * minDistance;
+          const dot = ballState.velocity.x * nx + ballState.velocity.z * nz;
+          if (dot < 0) {
+            ballState.velocity.x -= 1.72 * dot * nx;
+            ballState.velocity.z -= 1.72 * dot * nz;
+          }
+        }
+      }
     }
 
     function updateBall(dt) {
-      if (!ball || !course || ballState.holed || dt <= 0) return;
-      // Project real-world gravity into the course's local coordinate system.
+      if (!ball || !ball.visible || !course || ballState.holed || dt <= 0) return;
       const gravityWorld = new THREE.Vector3(0, -9.81, 0);
       const gravityLocal = gravityWorld.applyQuaternion(course.quaternion.clone().invert());
-      ballState.velocity.x += gravityLocal.x * dt;
-      ballState.velocity.z += gravityLocal.z * dt;
-      ballState.velocity.y += gravityLocal.y * dt;
+      let support = findTrackSurface(ball.position.x, ball.position.z);
+      const supportedNow = support && ball.position.y <= support.y + ballRadius + 0.075 && ball.position.y >= support.y + ballRadius - 0.10;
 
-      ball.position.addScaledVector(ballState.velocity, dt);
-      const floorY = 0.035 + ballRadius;
-      if (ball.position.y < floorY) {
-        ball.position.y = floorY;
-        if (ballState.velocity.y < -0.15) ballState.velocity.y *= -0.22;
-        else ballState.velocity.y = 0;
+      if (supportedNow) {
+        // Gravity is projected onto the local track plane. On a ramp this makes
+        // the ball roll downhill; on a flat piece the vertical component is cancelled.
+        const normalGravity = gravityLocal.dot(support.normal);
+        const tangentGravity = gravityLocal.clone().addScaledVector(support.normal, -normalGravity);
+        ballState.velocity.addScaledVector(tangentGravity, dt);
+        const intoFloor = ballState.velocity.dot(support.normal);
+        if (intoFloor < 0) ballState.velocity.addScaledVector(support.normal, -intoFloor);
+        ball.position.addScaledVector(ballState.velocity, dt);
+        const nextSupport = findTrackSurface(ball.position.x, ball.position.z);
+        if (nextSupport) {
+          const deckTop = nextSupport.y + ballRadius;
+          if (ball.position.y < deckTop) ball.position.y = deckTop;
+          const normalSpeed = ballState.velocity.dot(nextSupport.normal);
+          if (normalSpeed < 0) ballState.velocity.addScaledVector(nextSupport.normal, -normalSpeed);
+        }
+        // Rolling resistance acts along the surface, while slope gravity remains active.
+        const speed = ballState.velocity.length();
+        if (speed > 0) {
+          const nextSpeed = Math.max(0, speed - 0.34 * dt);
+          ballState.velocity.multiplyScalar(nextSpeed / speed);
+          if (nextSpeed < 0.018) ballState.velocity.set(0, 0, 0);
+        }
+      } else {
+        // No deck under the ball: it is genuinely airborne and falls under gravity.
+        ballState.velocity.addScaledVector(gravityLocal, dt);
+        ball.position.addScaledVector(ballState.velocity, dt);
+        ballState.velocity.multiplyScalar(Math.max(0, 1 - 0.015 * dt));
       }
 
-      // Rolling resistance and a little extra drag while moving slowly.
+      resolveRailCollisions();
+
+      // Ball spin is a visual cue for rolling rather than a separate physics approximation.
       const planarSpeed = Math.hypot(ballState.velocity.x, ballState.velocity.z);
-      if (planarSpeed > 0) {
-        const decel = 0.42 * dt;
-        const nextSpeed = Math.max(0, planarSpeed - decel);
-        const factor = nextSpeed / planarSpeed;
-        ballState.velocity.x *= factor;
-        ballState.velocity.z *= factor;
-        if (nextSpeed < 0.025) {
-          ballState.velocity.x = 0;
-          ballState.velocity.z = 0;
-        }
+      if (planarSpeed > 0.0001) {
+        ball.rotation.x += ballState.velocity.z * dt / ballRadius;
+        ball.rotation.z -= ballState.velocity.x * dt / ballRadius;
       }
 
-      // Inner edges of the raised course walls.
-      const minX = -0.885 + ballRadius, maxX = 0.885 - ballRadius;
-      const minZ = -1.815 + ballRadius, maxZ = 1.815 - ballRadius;
-      if (ball.position.x < minX) { ball.position.x = minX; ballState.velocity.x = Math.abs(ballState.velocity.x) * 0.62; }
-      if (ball.position.x > maxX) { ball.position.x = maxX; ballState.velocity.x = -Math.abs(ballState.velocity.x) * 0.62; }
-      if (ball.position.z < minZ) { ball.position.z = minZ; ballState.velocity.z = Math.abs(ballState.velocity.z) * 0.62; }
-      if (ball.position.z > maxZ) { ball.position.z = maxZ; ballState.velocity.z = -Math.abs(ballState.velocity.z) * 0.62; }
-
-      // User-built obstacle collisions (course-local coordinates).
-      for (const collider of obstacleColliders) {
-        if (collider.kind === 'circle') {
-          const dx = ball.position.x - collider.x, dz = ball.position.z - collider.z;
-          const distance = Math.hypot(dx, dz), minDistance = collider.radius + ballRadius;
-          if (distance < minDistance && distance > 0.0001) {
-            const nx = dx / distance, nz = dz / distance;
-            ball.position.x = collider.x + nx * minDistance;
-            ball.position.z = collider.z + nz * minDistance;
-            const dot = ballState.velocity.x * nx + ballState.velocity.z * nz;
-            if (dot < 0) { ballState.velocity.x -= 1.55 * dot * nx; ballState.velocity.z -= 1.55 * dot * nz; }
-          }
-        } else if (collider.kind === 'box') {
-          const dx = ball.position.x - collider.x, dz = ball.position.z - collider.z;
-          const c = Math.cos(-collider.rotation), sn = Math.sin(-collider.rotation);
-          const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
-          if (Math.abs(lx) < collider.halfX + ballRadius && Math.abs(lz) < collider.halfZ + ballRadius) {
-            const penX = collider.halfX + ballRadius - Math.abs(lx);
-            const penZ = collider.halfZ + ballRadius - Math.abs(lz);
-            if (penX < penZ) {
-              const sign = lx < 0 ? -1 : 1;
-              const wx = sign * Math.cos(collider.rotation), wz = -sign * Math.sin(collider.rotation);
-              ball.position.x += wx * penX; ball.position.z += wz * penX;
-              const dot = ballState.velocity.x * wx + ballState.velocity.z * wz;
-              if (dot < 0) { ballState.velocity.x -= 1.62 * dot * wx; ballState.velocity.z -= 1.62 * dot * wz; }
-            } else {
-              const sign = lz < 0 ? -1 : 1;
-              const wx = sign * Math.sin(collider.rotation), wz = sign * Math.cos(collider.rotation);
-              ball.position.x += wx * penZ; ball.position.z += wz * penZ;
-              const dot = ballState.velocity.x * wx + ballState.velocity.z * wz;
-              if (dot < 0) { ballState.velocity.x -= 1.62 * dot * wx; ballState.velocity.z -= 1.62 * dot * wz; }
-            }
-          }
+      if (holeGroup?.visible) {
+        const dx = ball.position.x - holePosition.x;
+        const dz = ball.position.z - holePosition.z;
+        if (Math.hypot(dx, dz) < 0.054 - ballRadius * 0.25 && planarSpeed < 0.9 && Math.abs(ball.position.y - (holePosition.y + ballRadius)) < 0.12) {
+          ballState.holed = true;
+          ballState.velocity.set(0, 0, 0);
+          ball.position.set(holePosition.x, holePosition.y + 0.004, holePosition.z);
+          gameMessage.textContent = '🎉 In the hole! Tap the course to play again';
+          setStatus('Ball holed!');
         }
-      }
-
-      // Cup: the ball drops when it reaches the hole slowly enough.
-      const dx = ball.position.x - 0.48;
-      const dz = ball.position.z + 1.25;
-      if (Math.hypot(dx, dz) < 0.054 - ballRadius * 0.35 && planarSpeed < 0.85) {
-        ballState.holed = true;
-        ballState.velocity.set(0, 0, 0);
-        ball.position.set(0.48, 0.018, -1.25);
-        gameMessage.textContent = '🎉 In the hole! Tap to play again';
-        setStatus('Ball holed!');
       }
     }
 
+    function setPlacementMode(mode) {
+      if (!editorOpen) return;
+      placementMode = placementMode === mode ? null : mode;
+      refreshEditorButtons();
+      editorHelp.textContent = placementMode === 'ball'
+        ? 'Tap directly on a track floor to place the golf ball.'
+        : placementMode === 'hole'
+          ? 'Tap directly on a track floor to place the hole and flag.'
+          : 'Placement cancelled. Choose a piece to continue building.';
+    }
+
+    function placeMarkerFromScreen(event) {
+      if (!placementMode || !course || !renderer) return false;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNdc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+      course.updateMatrixWorld(true);
+      const xrCamera = renderer.xr.getCamera(camera);
+      const rayCamera = xrCamera?.cameras?.[0] || xrCamera || camera;
+      raycaster.setFromCamera(pointerNdc, rayCamera);
+      const hits = raycaster.intersectObjects(trackFloorMeshes, false);
+      if (!hits.length) {
+        editorHelp.textContent = 'No track floor there. Aim at the green surface and tap again.';
+        return true;
+      }
+      const localPoint = course.worldToLocal(hits[0].point.clone());
+      if (placementMode === 'ball') {
+        ballStartPosition.set(localPoint.x, localPoint.y + ballRadius + 0.004, localPoint.z);
+        ball.position.copy(ballStartPosition);
+        ball.rotation.set(0, 0, 0);
+        ball.visible = true;
+        ballState.velocity.set(0, 0, 0);
+        ballState.holed = false;
+        ballState.strokes = 0;
+        strokesLabel.textContent = 'Strokes: 0';
+        gameMessage.textContent = 'Ball placed. Point to aim · Hold to charge · Release to shoot';
+        setStatus('Ball placed on track');
+        editorHelp.textContent = 'Golf ball placed! You can move it again or place the hole.';
+      } else {
+        holePosition.set(localPoint.x, localPoint.y, localPoint.z);
+        holeGroup.position.copy(holePosition);
+        holeGroup.visible = true;
+        setStatus('Hole placed on track');
+        editorHelp.textContent = 'Hole and flag placed! You can move either marker again.';
+      }
+      placementMode = null;
+      refreshEditorButtons();
+      return true;
+    }
+
     function startCharge(event) {
-      if (!placed || !session || ballState.holed || ballState.charging) return;
+      if (!placed || !session || editorOpen || !ball?.visible || ballState.holed || ballState.charging) return;
       const target = event.target;
       if (target.closest('button, input, label, #editorPanel, .panel')) return;
       ballState.charging = true;
@@ -542,7 +785,7 @@
       }
       localForward.normalize();
       const shotSpeed = 0.55 + power * 3.0;
-      ballState.velocity.set(localForward.x * shotSpeed, 0.12 + power * 0.28, localForward.z * shotSpeed);
+      ballState.velocity.set(localForward.x * shotSpeed, 0, localForward.z * shotSpeed);
       ballState.strokes += 1;
       strokesLabel.textContent = `Strokes: ${ballState.strokes}`;
       gameMessage.textContent = `Shot ${ballState.strokes} · ${Math.round(power * 100)}% power`;
@@ -550,7 +793,7 @@
     }
 
     function updateAimGuide() {
-      if (!placed || !course || !ball || !aimGuide || !session) return;
+      if (!placed || !course || !ball?.visible || !aimGuide || !session) return;
       const xrCamera = renderer.xr.getCamera(camera);
       xrCamera.getWorldDirection(aimDirection);
       aimDirection.applyQuaternion(course.quaternion.clone().invert());
@@ -572,8 +815,8 @@
       aimGuide.head.position.copy(end);
       aimGuide.head.position.addScaledVector(aimDirection, 0.07);
       aimGuide.head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), aimDirection.clone().negate());
-      aimGuide.line.visible = !ballState.holed;
-      aimGuide.head.visible = !ballState.holed;
+      aimGuide.line.visible = ball.visible && !ballState.holed;
+      aimGuide.head.visible = ball.visible && !ballState.holed;
       aimHud.style.display = ballState.holed ? 'none' : 'block';
     }
 
@@ -665,23 +908,31 @@
       if (!hasHit || !reticle.visible) return;
       if (course) scene.remove(course);
       course = makeCourse();
+      course.userData.editorInitialized = false;
       course.position.copy(reticle.position);
       course.quaternion.copy(reticle.quaternion);
       course.position.y += 0.02;
       scene.add(course);
       placed = true;
-      placedPieces.length = 0; redoPieces.length = 0; obstacleColliders.length = 0;
-      editorArmed = false; toggleEditor(false); editorToggle.disabled = false; refreshEditorButtons();
-      ball = course.children.find(child => child.isMesh && child.geometry.type === 'SphereGeometry') || window.__arGolfBall;
+      placedPieces.length = 0;
+      redoPieces.length = 0;
+      obstacleColliders.length = 0;
+      trackSurfaces.length = 0;
+      trackFloorMeshes.length = 0;
+      trackCursor.set(0, 0, 0);
+      trackHeading = startHeading;
+      placementMode = null;
       ballState.strokes = 0;
       strokesLabel.textContent = 'Strokes: 0';
       gameHud.style.display = 'block';
-      resetBall();
+      toggleEditor(false);
+      editorToggle.disabled = false;
+      refreshEditorButtons();
       updateScale();
       hint.style.display = 'none';
       placeButton.textContent = 'Move course';
-      setStatus('Course placed — point phone to aim');
-      gameMessage.textContent = 'Point to aim · Hold to charge · Release to shoot';
+      setStatus('Course placed — open Track Editor to build');
+      gameMessage.textContent = 'Open Track Editor to build a course, then place the ball and hole.';
     }
 
     function onSessionEnd() {
@@ -690,6 +941,8 @@
       hasHit = false;
       placed = false;
       ball = null;
+      holeGroup = null;
+      placedPieces.length = 0; redoPieces.length = 0; obstacleColliders.length = 0; trackSurfaces.length = 0; trackFloorMeshes.length = 0;
       gameHud.style.display = 'none';
       aimHud.style.display = 'none';
       toggleEditor(false); editorToggle.disabled = true;
@@ -710,18 +963,25 @@
     armPieceButton.addEventListener('click', () => {
       addNextPiece();
     });
-    rotatePieceButton.addEventListener('click', () => { pieceRotation += Math.PI / 4; editorHelp.textContent = `Piece rotation: ${Math.round(pieceRotation * 180 / Math.PI)}°`; });
+    rotatePieceButton.addEventListener('click', () => { if (placedPieces.length) { editorHelp.textContent = 'Connected pieces follow the path automatically. Use left and right curves to turn.'; return; } startHeading += Math.PI / 2; trackHeading = startHeading; editorHelp.textContent = `Starting direction: ${Math.round(startHeading * 180 / Math.PI)}°`; });
     undoPieceButton.addEventListener('click', undoPiece);
     redoPieceButton.addEventListener('click', redoPiece);
+    placeBallModeButton.addEventListener('click', () => setPlacementMode('ball'));
+    placeHoleModeButton.addEventListener('click', () => setPlacementMode('hole'));
     document.addEventListener('pointerdown', (event) => {
       if (event.target.closest('#editorPanel')) return;
+      if (placementMode && editorOpen) {
+        event.preventDefault();
+        placeMarkerFromScreen(event);
+        return;
+      }
       startCharge(event);
     }, { passive: false });
     document.addEventListener('pointerup', releaseShot);
     document.addEventListener('pointercancel', releaseShot);
     document.addEventListener('visibilitychange', () => { if (document.hidden) releaseShot(); });
     document.addEventListener('click', (event) => {
-      if (ballState.holed && !event.target.closest('button, input')) {
+      if (ballState.holed && !editorOpen && !event.target.closest('button, input, select, #editorPanel')) {
         ballState.strokes = 0;
         strokesLabel.textContent = 'Strokes: 0';
         resetBall();
