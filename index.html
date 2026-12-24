@@ -1,1039 +1,581 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <title>AR Golf — M4.4 Track Builder</title>
-  <style>
-    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
-    * { box-sizing: border-box; }
-    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #101713; }
-    #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-    #overlay { position: fixed; inset: 0; pointer-events: none; color: white; }
-    .panel { pointer-events: auto; background: rgba(15, 25, 20, .78); border: 1px solid rgba(255,255,255,.14); backdrop-filter: blur(12px); border-radius: 16px; padding: 12px 14px; box-shadow: 0 8px 28px #0005; }
-    #top { position: absolute; top: max(14px, env(safe-area-inset-top)); left: 14px; right: 14px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
-    #bottom { position:absolute; left:14px; right:14px; bottom:max(14px, env(safe-area-inset-bottom)); display:flex; justify-content:space-between; align-items:end; gap:12px; }
-    button { pointer-events:auto; touch-action:manipulation; border:0; border-radius:13px; padding:12px 15px; color:#102018; background:#b8f36b; font:600 14px system-ui; }
-    button.secondary { color:white; background:#ffffff20; border:1px solid #ffffff30; }
-    button:disabled { opacity:.45; }
-    .editorActions button.active { color:#102018; background:#b8f36b; border:0; }
-    #status { font-size:12px; color:#d4e3d9; }
-    #scaleBox { min-width:155px; }
-    #scaleBox label { display:flex; justify-content:space-between; font-size:12px; margin-bottom:7px; color:#e4eee7; }
-    input[type=range] { width:100%; accent-color:#b8f36b; }
-    #hint { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); text-align:center; width:min(85vw,330px); color:#fff; text-shadow:0 2px 8px #000; font-size:14px; }
-    #reticle { position:absolute; left:50%; top:50%; width:34px; height:34px; transform:translate(-50%,-50%); border:2px solid #b8f36b; border-radius:50%; box-shadow:0 0 0 5px #b8f36b30; display:none; }
-    #reticle:after { content:''; position:absolute; left:50%; top:50%; width:5px; height:5px; background:#b8f36b; border-radius:50%; transform:translate(-50%,-50%); }
-    #start { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); min-width:190px; font-size:16px; }
-    #place { min-width:120px; }
-    #aimHud { position:absolute; left:50%; top:calc(50% + 34px); transform:translateX(-50%); display:none; white-space:nowrap; font-size:12px; color:#e8f4e9; text-shadow:0 2px 8px #000; }
-    #powerHud { position:absolute; left:50%; bottom:22%; transform:translateX(-50%); width:min(72vw,300px); display:none; text-align:center; }
-    #powerHud .powerTrack { height:10px; background:#ffffff35; border-radius:99px; overflow:hidden; margin-top:8px; }
-    #powerFill { height:100%; width:0%; background:#b8f36b; border-radius:99px; }
-    #gameHud { position:absolute; top:82px; right:14px; display:none; text-align:right; }
-    .small { font-size:11px; color:#c4d2c9; }
-    #editorToggle { min-width:118px; }
-    #editorPanel { position:absolute; left:14px; bottom:170px; width:min(340px, calc(100vw - 28px)); max-height:min(58vh, 520px); overflow:auto; display:none; pointer-events:auto; }
-    #editorPanel select { width:100%; margin:8px 0; padding:10px; border-radius:10px; color:white; background:#26372c; border:1px solid #ffffff30; font:500 14px system-ui; }
-    .editorActions { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
-    .editorActions button { padding:10px 8px; }
-    #editorHelp { margin-top:8px; line-height:1.35; }
-    #editorToggle:disabled { opacity:.45; }
-  </style>
-  <script type="importmap">
-    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}
-  </script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050b13">
+<title>Nova AR-VR v1.2 — XR transition diagnostics</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#03070c;color:#eafaff;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+  #stage{position:fixed;inset:0;display:flex;background:#03070c}
+  .eye{position:relative;width:50%;height:100%;overflow:hidden;background:#03070c}
+  .eye+ .eye{border-left:1px solid rgba(255,255,255,.13)}
+  video,.scene{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  video{transform:none;background:#03070c}
+  .scene{pointer-events:auto}
+  #setup{position:fixed;z-index:10;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,420px);padding:18px;border:1px solid #37677a;border-radius:16px;background:rgba(4,13,23,.96);box-shadow:0 15px 60px #000b}
+  #setup h1{font-size:21px;color:#67e8f9;margin:0 0 5px}
+  #setup p{font-size:12px;color:#bcd0dc;line-height:1.45}
+  .actions{display:flex;gap:8px;flex-wrap:wrap}
+  button{border:1px solid #4b879d;background:#103447;color:#eafaff;border-radius:9px;padding:10px 12px;font:650 12px system-ui}
+  button.primary{background:#07566a;border-color:#67e8f9}
+  #status{font-size:11px;color:#9beecb;min-height:30px;margin-top:9px}
+  #setup.hidden{display:none}
+  #showSetup{position:fixed;z-index:9;top:8px;left:50%;transform:translateX(-50%);display:none;padding:6px 10px;font-size:10px;opacity:.8}
+  #showSetup.visible{display:block}
+  .reticle{position:absolute;z-index:6;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);border:1.5px solid rgba(235,250,255,.8);border-radius:50%;box-shadow:0 0 5px #000;pointer-events:none;transition:transform .12s,border-color .12s,box-shadow .12s}\n  .reticle::after{content:"";position:absolute;left:50%;top:50%;width:3px;height:3px;transform:translate(-50%,-50%);border-radius:50%;background:#eafaff}\n  .reticle::before{content:"";position:absolute;inset:-6px;border-radius:50%;background:conic-gradient(#67e8f9 var(--dwell,0%),rgba(255,255,255,.14) 0);mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1px));opacity:0}\n  .reticle.dwell{transform:translate(-50%,-50%) scale(1.35);border-color:#67e8f9;box-shadow:0 0 12px #67e8f9}\n  .reticle.dwell::before{opacity:1}\n  #hint{position:fixed;z-index:8;bottom:8px;left:50%;transform:translateX(-50%);padding:5px 9px;border-radius:20px;background:#07121dcc;border:1px solid #315064;color:#cde5ef;font-size:10px;white-space:nowrap;pointer-events:none}
+</style>
 </head>
 <body>
-  <canvas id="scene"></canvas>
-  <div id="overlay">
-    <div id="top">
-      <div class="panel"><strong>⛳ AR Golf</strong><div id="status">Ready to start</div></div>
-      <button id="exit" class="secondary" hidden>Exit AR</button>
-    </div>
-    <div id="hint">Start AR, then slowly move your phone to scan a surface.</div>
-    <div id="reticle"></div>
-    <div class="panel" id="gameHud"><strong id="strokes">Strokes: 0</strong><div class="small" id="gameMessage">Build a track, then place ball and hole</div></div>
-    <div class="panel" id="editorPanel">
-      <strong>🛠 Track Editor</strong>
-      <div class="small">Build one connected path. Each piece snaps to the previous piece's exit.</div>
-      <select id="pieceType" aria-label="Track piece">
-        <option value="start">Starting platform</option>
-        <option value="end">End platform</option>
-        <option value="straight">Straight track</option>
-        <option value="curveLeft">Wide curve — left 90°</option>
-        <option value="curveRight">Wide curve — right 90°</option>
-        <option value="rampUp">Ramp — up</option>
-        <option value="rampDown">Ramp — down</option>
-        <option value="bridge">Arched bridge</option>
-        <option value="wall">Cross-track obstacle</option>
-        <option value="bumper">Bumper obstacle</option>
-      </select>
-      <div class="editorActions">
-        <button id="armPiece">＋ Add piece</button>
-        <button id="rotatePiece" class="secondary">↻ Rotate start</button>
-        <button id="undoPiece" class="secondary" disabled>↶ Undo</button>
-        <button id="redoPiece" class="secondary" disabled>↷ Redo</button>
-        <button id="placeBallMode" class="secondary">◎ Place ball</button>
-        <button id="placeHoleMode" class="secondary">⚑ Place hole</button>
-      </div>
-      <div id="editorHelp" class="small">Start with a starting platform, build your connected course, then add an end platform. Place the ball and hole on any track floor.</div>
-    </div>
-    <div id="aimHud">Aim by pointing your phone</div>
-    <div class="panel" id="powerHud"><strong id="powerLabel">Shot power 0%</strong><div class="powerTrack"><div id="powerFill"></div></div></div>
-    <button id="start">Start AR</button>
-    <div id="bottom">
-      <div class="panel" id="scaleBox">
-        <button id="editorToggle" class="secondary" disabled style="width:100%;margin-bottom:9px">🛠 Track Editor</button>
-        <label for="scale"><span>Course size</span><strong id="scaleValue">0.5×</strong></label>
-        <input id="scale" type="range" min="0.15" max="4" step="0.05" value="0.5" />
-        <div class="small">Miniature ← → oversized</div>
-      </div>
-      <button id="place" disabled>Place course</button>
-    </div>
+<div id="stage">
+  <section class="eye"><video id="videoL" autoplay muted playsinline></video><canvas class="scene" id="glL"></canvas><div class="reticle"></div></section>
+  <section class="eye"><video id="videoR" autoplay muted playsinline></video><canvas class="scene" id="glR"></canvas><div class="reticle"></div></section>
+</div>
+<div id="setup">
+  <h1>Nova AR-VR v1.2 🥽</h1>
+  <p>Enable 6DoF to start an ARCore/WebXR immersive AR session. The system supplies camera passthrough and real phone pose tracking; Nova renders its floating windows in two eye views. The regular camera + gyroscope mode is restored when you exit.</p>
+  <div class="actions">
+    <button class="primary" id="cameraBtn">Start camera</button>
+    <button id="gyroBtn">Enable gyroscope</button>
+    <button class="primary" id="xrBtn">Enable 6DoF tracking</button>
+    <button id="recenterBtn">Recenter view</button>
+    <button id="fullscreenBtn">Enter headset mode</button>
+    <button id="closeBtn">Close setup</button>
   </div>
+  <div id="status">Start the camera, then enable motion. 6DoF is optional and requires HTTPS + WebXR/ARCore support.</div>
+</div>
+<button id="showSetup">SYSTEM MENU</button>
+<div id="hint">Stereo windows · gaze at a Control Center button for 1.2s</div>
 
-  <script>
-    // Attach the button handler before loading any external dependencies.
-    const startButton = document.querySelector('#start');
-    const statusText = document.querySelector('#status');
-    let appStarted = false;
-    startButton.addEventListener('click', async () => {
-      if (appStarted) return;
-      startButton.disabled = true;
-      statusText.textContent = 'Checking AR support…';
-      try {
-        if (!window.isSecureContext) {
-          throw new Error('AR needs HTTPS. Open this page from an HTTPS website, not directly as a file.');
-        }
-        if (!navigator.xr) {
-          throw new Error('WebXR is unavailable. Try the latest Google Chrome on Android and check that Google Play Services for AR is installed.');
-        }
-        statusText.textContent = 'Loading 3D engine…';
-        const THREE = await import('https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js');
-        await bootARGolf(THREE);
-        appStarted = true;
-      } catch (error) {
-        console.error('AR Golf startup failed:', error);
-        statusText.textContent = 'AR startup failed';
-        const message = error?.message || String(error);
-        document.querySelector('#hint').style.display = 'block';
-        document.querySelector('#hint').textContent = message;
-        alert('AR Golf could not start:\n\n' + message);
-      } finally {
-        startButton.disabled = false;
+<script>
+(() => {
+  const videos=[document.getElementById('videoL'),document.getElementById('videoR')];
+  const canvases=[document.getElementById('glL'),document.getElementById('glR')];
+  const status=document.getElementById('status');
+  const hint=document.getElementById('hint');
+  const defaultHint='Stereo windows · gaze at a Control Center button for 1.2s';
+  const setStatus=s=>status.textContent=s;
+  let stream=null,gyroEnabled=false,showPanels=true;
+  let referenceOrientation=null;
+  let targetForward=[0,0,-1], targetUp=[0,1,0];
+  let smoothForward=[0,0,-1], smoothUp=[0,1,0];
+  let lastTick=0;
+  let xrSession=null, xrMode=false, xrStarting=false, xrOrigin=null;
+  let xrViewMatrix=null, xrGazeOrigin=[0,0,0], xrGazeForward=[0,0,-1];
+  let xrRecenterRequested=false, xrLastEmulatedPosition=null, xrLastFailure='';
+  let gazeTarget=null,gazeElapsed=0,gazeFired=null;
+  const reticles=[...document.querySelectorAll('.reticle')];
+  const renderers=[];
+
+  const vs=`#version 300 es
+  in vec3 a_pos;
+  in vec2 a_uv;
+  uniform mat4 u_projection;
+  uniform mat4 u_view;
+  out vec2 v_uv;
+  void main(){v_uv=a_uv;gl_Position=u_projection*u_view*vec4(a_pos,1.0);}`;
+  const fs=`#version 300 es
+  precision mediump float;
+  uniform sampler2D u_tex;
+  uniform float u_alpha;
+  in vec2 v_uv;
+  out vec4 color;
+  void main(){vec4 c=texture(u_tex,v_uv);color=vec4(c.rgb,c.a*u_alpha);}`;
+
+  function compile(gl,type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
+  function perspective(fov,aspect,near,far){
+    const f=1/Math.tan(fov/2),nf=1/(near-far);
+    return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+  }
+  function normalize3(v){
+    const n=Math.hypot(v[0],v[1],v[2])||1;
+    return [v[0]/n,v[1]/n,v[2]/n];
+  }
+  function cross3(a,b){
+    return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  }
+  function viewMatrix(forward,upHint){
+    const f=normalize3(forward);
+    const right=normalize3(cross3(f,upHint));
+    const up=normalize3(cross3(right,f));
+    // Column-major view rotation: right, up, and camera-back rows.
+    return new Float32Array([
+      right[0],up[0],-f[0],0,
+      right[1],up[1],-f[1],0,
+      right[2],up[2],-f[2],0,
+      0,0,0,1
+    ]);
+  }
+  function mat4Multiply(a,b){
+    const out=new Float32Array(16);
+    for(let col=0;col<4;col++){
+      for(let row=0;row<4;row++){
+        out[col*4+row]=
+          a[0*4+row]*b[col*4+0]+
+          a[1*4+row]*b[col*4+1]+
+          a[2*4+row]*b[col*4+2]+
+          a[3*4+row]*b[col*4+3];
       }
-    });
+    }
+    return out;
+  }
+  function invertRigid4(m){
+    // Inverse of a rigid transform (rotation + translation), column-major.
+    const out=new Float32Array(16);
+    out[0]=m[0]; out[1]=m[4]; out[2]=m[8];  out[3]=0;
+    out[4]=m[1]; out[5]=m[5]; out[6]=m[9];  out[7]=0;
+    out[8]=m[2]; out[9]=m[6]; out[10]=m[10];out[11]=0;
+    const x=m[12],y=m[13],z=m[14];
+    out[12]=-(out[0]*x+out[4]*y+out[8]*z);
+    out[13]=-(out[1]*x+out[5]*y+out[9]*z);
+    out[14]=-(out[2]*x+out[6]*y+out[10]*z);
+    out[15]=1;
+    return out;
+  }
+  function translationMatrix(x,y,z){
+    return new Float32Array([
+      1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1
+    ]);
+  }
+  function updateXRPose(pose){
+    if(!xrOrigin)return;
+    // Viewer pose expressed relative to the position where the user entered
+    // 6DoF mode. Its inverse is the camera view matrix for our existing canvases.
+    const viewerInApp=mat4Multiply(invertRigid4(xrOrigin),pose.transform.matrix);
+    xrViewMatrix=invertRigid4(viewerInApp);
+    xrGazeOrigin=[viewerInApp[12],viewerInApp[13],viewerInApp[14]];
+    xrGazeForward=normalize3([-viewerInApp[8],-viewerInApp[9],-viewerInApp[10]]);
+  }
 
-    async function bootARGolf(THREE) {
+  function makePanelTexture(title,lines,buttons){
+    const c=document.createElement('canvas');c.width=640;c.height=420;
+    const x=c.getContext('2d');
+    const g=x.createLinearGradient(0,0,640,420);g.addColorStop(0,'rgba(8,34,52,.96)');g.addColorStop(1,'rgba(3,13,26,.96)');
+    x.fillStyle=g;x.fillRect(0,0,640,420);
+    x.strokeStyle='rgba(103,232,249,.85)';x.lineWidth=3;x.strokeRect(2,2,636,416);
+    x.fillStyle='#67e8f9';x.fillRect(0,0,640,48);
+    x.fillStyle='#05202d';x.font='bold 23px system-ui';x.fillText('◆  '+title,22,32);
+    x.fillStyle='#ccebf4';x.font='22px system-ui';
+    lines.forEach((line,i)=>x.fillText(line,24,82+i*31));
+    if(buttons){
+      buttons.forEach((b,i)=>{
+        const col=i%2,row=Math.floor(i/2),bx=24+col*300,by=205+row*72;
+        x.fillStyle='rgba(15,91,115,.9)';x.fillRect(bx,by,270,54);
+        x.strokeStyle='#67e8f9';x.lineWidth=2;x.strokeRect(bx,by,270,54);
+        x.fillStyle='#effcff';x.font='bold 22px system-ui';x.fillText(b, bx+14,by+34);
+      });
+    }
+    return c;
+  }
+  const panels=[
+    {id:'status',pos:[-.42,.34,-1.65],size:[.33,.21],texture:makePanelTexture('NOVA / ROOM STATUS',['PASSTHROUGH CAMERA','GYROSCOPE · 3DOF','WORLD-SPACE UI'])},
+    {id:'control',pos:[0,0,-1.4],size:[.49,.325],texture:makePanelTexture('CONTROL CENTER',['Tap a button to operate the headset','Panels are real 3D planes in the scene'],['START CAMERA','ENABLE GYRO','RECENTER VIEW','TOGGLE SIDE PANELS','FULLSCREEN'])},
+    {id:'media',pos:[.46,-.30,-1.8],size:[.36,.215],texture:makePanelTexture('MEDIA SPACE',['Virtual display surface','Media app support: future build'])}
+  ];
 
-    const canvas = document.querySelector('#scene');
-    const startButton = document.querySelector('#start');
-    const placeButton = document.querySelector('#place');
-    const exitButton = document.querySelector('#exit');
-    const statusText = document.querySelector('#status');
-    const hint = document.querySelector('#hint');
-    const reticleUI = document.querySelector('#reticle');
-    const scaleInput = document.querySelector('#scale');
-    const scaleValue = document.querySelector('#scaleValue');
-    const editorToggle = document.querySelector('#editorToggle');
-    const editorPanel = document.querySelector('#editorPanel');
-    const pieceType = document.querySelector('#pieceType');
-    const armPieceButton = document.querySelector('#armPiece');
-    const rotatePieceButton = document.querySelector('#rotatePiece');
-    const undoPieceButton = document.querySelector('#undoPiece');
-    const redoPieceButton = document.querySelector('#redoPiece');
-    const placeBallModeButton = document.querySelector('#placeBallMode');
-    const placeHoleModeButton = document.querySelector('#placeHoleMode');
-    const editorHelp = document.querySelector('#editorHelp');
-    let editorOpen = false, placementMode = null, startHeading = 0, trackHeading = 0;
-    let trackCursor = new THREE.Vector3(0, 0, 0);
-    const placedPieces = [], redoPieces = [], obstacleColliders = [], trackSurfaces = [], trackFloorMeshes = [];
-
-    let renderer, scene, camera, session, hitTestSource, viewerSpace;
-    let reticle, course, ball, holeGroup, hasHit = false, placed = false;
-    const ballRadius = 0.02135;
-    const ballStartPosition = new THREE.Vector3();
-    const holePosition = new THREE.Vector3();
-    const ballState = { velocity: new THREE.Vector3(), charging: false, chargeStart: 0, strokes: 0, holed: false };
-    const raycaster = new THREE.Raycaster();
-    const pointerNdc = new THREE.Vector2();
-    const TRACK_WIDTH = 0.96, TRACK_HALF_WIDTH = TRACK_WIDTH / 2;
-    const RAIL_HEIGHT = 0.13, RAIL_THICKNESS = 0.065, BUILD_LIMIT = 18;
-    const powerHud = document.querySelector('#powerHud');
-    const aimHud = document.querySelector('#aimHud');
-    const powerFill = document.querySelector('#powerFill');
-    const powerLabel = document.querySelector('#powerLabel');
-    const gameHud = document.querySelector('#gameHud');
-    const strokesLabel = document.querySelector('#strokes');
-    const gameMessage = document.querySelector('#gameMessage');
-    let lastFrameTime = 0;
-    let aimGuide = null;
-    let aimLine = null;
-    let aimHead = null;
-    const aimDirection = new THREE.Vector3();
-
-    function setStatus(message) { statusText.textContent = message; }
-
-    function makeCourse() {
-      // No prebuilt practice lane: the editor starts with an actually empty course.
-      const group = new THREE.Group();
-      const ballMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(ballRadius, 28, 20),
-        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.24, metalness: 0.015 })
-      );
-      ballMesh.position.set(0, ballRadius, 0);
-      ballMesh.visible = false;
-      ballMesh.userData.isGolfBall = true;
-      group.add(ballMesh);
-      ball = ballMesh;
-      window.__arGolfBall = ballMesh;
-
-      holeGroup = new THREE.Group();
-      const cup = new THREE.Mesh(
-        new THREE.CircleGeometry(0.054, 32),
-        new THREE.MeshBasicMaterial({ color: 0x101713, side: THREE.DoubleSide })
-      );
-      cup.rotation.x = -Math.PI / 2;
-      cup.position.y = 0.008;
-      holeGroup.add(cup);
-      const rim = new THREE.Mesh(
-        new THREE.RingGeometry(0.054, 0.068, 32),
-        new THREE.MeshStandardMaterial({ color: 0xe9e4cf, roughness: 0.65, side: THREE.DoubleSide })
-      );
-      rim.rotation.x = -Math.PI / 2;
-      rim.position.y = 0.012;
-      holeGroup.add(rim);
-      const pole = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.009, 0.009, 0.52, 8),
-        new THREE.MeshStandardMaterial({ color: 0xf5f5f5 })
-      );
-      pole.position.set(0, 0.27, 0);
-      holeGroup.add(pole);
-      const flagGeometry = new THREE.BufferGeometry();
-      flagGeometry.setAttribute('position', new THREE.Float32BufferAttribute([
-        0, 0.49, 0, 0.25, 0.42, 0, 0, 0.35, 0
-      ], 3));
-      flagGeometry.computeVertexNormals();
-      const flag = new THREE.Mesh(flagGeometry, new THREE.MeshBasicMaterial({ color: 0xffd34e, side: THREE.DoubleSide }));
-      holeGroup.add(flag);
-      holeGroup.visible = false;
-      group.add(holeGroup);
-
-      const guideGeometry = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -0.85)
+  function init(canvas){
+    const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:false,powerPreference:'high-performance'});
+    if(!gl)throw Error('WebGL2 is unavailable.');
+    const program=gl.createProgram();gl.attachShader(program,compile(gl,gl.VERTEX_SHADER,vs));gl.attachShader(program,compile(gl,gl.FRAGMENT_SHADER,fs));gl.linkProgram(program);
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+    const pos=gl.getAttribLocation(program,'a_pos'),uv=gl.getAttribLocation(program,'a_uv');
+    const projection=gl.getUniformLocation(program,'u_projection'),view=gl.getUniformLocation(program,'u_view'),alpha=gl.getUniformLocation(program,'u_alpha');
+    const meshes=panels.map(panel=>{
+      const [w,h]=panel.size,[cx,cy,cz]=panel.pos;
+      const verts=new Float32Array([
+        cx-w/2,cy-h/2,cz,0,1, cx+w/2,cy-h/2,cz,1,1, cx-w/2,cy+h/2,cz,0,0,
+        cx-w/2,cy+h/2,cz,0,0, cx+w/2,cy-h/2,cz,1,1, cx+w/2,cy+h/2,cz,1,0
       ]);
-      aimLine = new THREE.Line(guideGeometry, new THREE.LineDashedMaterial({ color: 0xd9ff9b, dashSize: 0.10, gapSize: 0.055, transparent: true, opacity: 0.9 }));
-      aimLine.computeLineDistances();
-      aimLine.position.set(0, 0.012, 0);
-      aimLine.visible = false;
-      group.add(aimLine);
-      aimHead = new THREE.Mesh(
-        new THREE.ConeGeometry(0.045, 0.12, 12),
-        new THREE.MeshBasicMaterial({ color: 0xd9ff9b })
-      );
-      aimHead.rotation.x = -Math.PI / 2;
-      aimHead.position.set(0, 0.012, -0.88);
-      aimHead.visible = false;
-      group.add(aimHead);
-      aimGuide = { line: aimLine, head: aimHead };
-      window.__arGolfAimGuide = aimGuide;
-      return group;
+      const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,verts,gl.STATIC_DRAW);
+      const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,panel.texture);
+      return {panel,buffer,texture};
+    });
+    gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.disable(gl.DEPTH_TEST);
+    return {gl,program,pos,uv,projection,view,alpha,meshes};
+  }
+  try{canvases.forEach(c=>renderers.push(init(c)));}catch(e){setStatus('Graphics error: '+e.message);}
+  function resize(){
+    renderers.forEach((r,i)=>{
+      const c=canvases[i],dpr=Math.min(devicePixelRatio||1,2),w=Math.max(1,Math.floor(c.clientWidth*dpr)),h=Math.max(1,Math.floor(c.clientHeight*dpr));
+      if(c.width!==w||c.height!==h){c.width=w;c.height=h;}
+      r.gl.viewport(0,0,w,h);
+    });
+  }
+  function drawMeshes(r,projectionMatrix,viewMatrixValue,viewport){
+    const gl=r.gl;
+    if(viewport)gl.viewport(viewport.x,viewport.y,viewport.width,viewport.height);
+    gl.useProgram(r.program);
+    gl.uniformMatrix4fv(r.projection,false,projectionMatrix);
+    gl.uniformMatrix4fv(r.view,false,viewMatrixValue);
+    r.meshes.forEach(mesh=>{
+      gl.uniform1f(r.alpha,(showPanels||mesh.panel.id==='control')?1:0);
+      gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer);
+      gl.enableVertexAttribArray(r.pos);gl.vertexAttribPointer(r.pos,3,gl.FLOAT,false,20,0);
+      gl.enableVertexAttribArray(r.uv);gl.vertexAttribPointer(r.uv,2,gl.FLOAT,false,20,12);
+      gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,mesh.texture);
+      gl.drawArrays(gl.TRIANGLES,0,6);
+    });
+  }
+  function blendDirection(current,target,t){
+    return normalize3([
+      current[0]+(target[0]-current[0])*t,
+      current[1]+(target[1]-current[1])*t,
+      current[2]+(target[2]-current[2])*t
+    ]);
+  }
+  function draw(){
+    resize();
+    const now=performance.now(),dt=Math.min(.05,(now-lastTick)/1000||.016);lastTick=now;
+    const smooth=Math.min(1,dt*12);
+    smoothForward=blendDirection(smoothForward,targetForward,smooth);
+    smoothUp=blendDirection(smoothUp,targetUp,smooth);
+    if(xrMode){
+      updateGaze(dt);
+      requestAnimationFrame(draw);
+      return;
     }
+    updateGaze(dt);
+    renderers.forEach((r,i)=>{
+      const {gl}=r,w=canvases[i].width,h=canvases[i].height;
+      gl.viewport(0,0,w,h);
+      gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+      const eyeView=xrMode&&xrViewMatrix
+        ? mat4Multiply(translationMatrix(i===0?.032:-.032,0,0),xrViewMatrix)
+        : viewMatrix(smoothForward,smoothUp);
+      drawMeshes(r,perspective(72*Math.PI/180,w/h,.08,40),eyeView,null);
+    });
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
 
-    function refreshEditorButtons() {
-      undoPieceButton.disabled = placedPieces.length === 0;
-      redoPieceButton.disabled = redoPieces.length === 0;
-      placeBallModeButton.classList.toggle('active', placementMode === 'ball');
-      placeHoleModeButton.classList.toggle('active', placementMode === 'hole');
-    }
-
-    function clearTrack() {
-      for (const piece of placedPieces) course?.remove(piece);
-      placedPieces.length = 0;
-      redoPieces.length = 0;
-      obstacleColliders.length = 0;
-      trackSurfaces.length = 0;
-      trackFloorMeshes.length = 0;
-      trackCursor.set(0, 0, 0);
-      trackHeading = startHeading;
-      placementMode = null;
-      if (ball) ball.visible = false;
-      if (holeGroup) holeGroup.visible = false;
-      if (aimGuide) { aimGuide.line.visible = false; aimGuide.head.visible = false; }
-      ballState.velocity.set(0, 0, 0);
-      ballState.charging = false;
-      ballState.holed = false;
-      powerHud.style.display = 'none';
-      refreshEditorButtons();
-    }
-
-    function toggleEditor(force) {
-      const wasOpen = editorOpen;
-      editorOpen = typeof force === 'boolean' ? force : !editorOpen;
-      editorPanel.style.display = editorOpen ? 'block' : 'none';
-      editorToggle.textContent = editorOpen ? '✕ Close editor' : '🛠 Track Editor';
-      if (editorOpen && !wasOpen) {
-        // The new course is blank on first entry. Reopening the editor must preserve
-        // the player's built path so they can continue building or reposition markers.
-        if (!course.userData.editorInitialized) {
-          clearTrack();
-          course.userData.editorInitialized = true;
-          pieceType.value = 'start';
-          editorHelp.textContent = 'Blank build area. Add a Starting platform first, then connect more pieces.';
-          gameMessage.textContent = 'Build your course, then place the ball and hole on its track.';
-        } else {
-          pieceType.value = placedPieces.length ? 'straight' : 'start';
-          editorHelp.textContent = `Your course is still here (${placedPieces.length} pieces). Add to it or reposition the ball and hole.`;
-        }
-      }
-      if (!editorOpen) {
-        placementMode = null;
-        refreshEditorButtons();
-      }
-    }
-
-    function transformTrackPoint(point, entry, heading) {
-      const rotated = new THREE.Vector3(point.x, point.y, point.z)
-        .applyAxisAngle(new THREE.Vector3(0, 1, 0), heading);
-      return { x: entry.x + rotated.x, y: entry.y + rotated.y, z: entry.z + rotated.z };
-    }
-
-    function addRibbonDeck(root, pathPoints, width, material) {
-      const left = [], right = [];
-      for (let i = 0; i < pathPoints.length; i++) {
-        const previous = pathPoints[Math.max(0, i - 1)];
-        const next = pathPoints[Math.min(pathPoints.length - 1, i + 1)];
-        let dx = next.x - previous.x, dz = next.z - previous.z;
-        const length = Math.hypot(dx, dz) || 1;
-        dx /= length; dz /= length;
-        const sideX = -dz, sideZ = dx;
-        const p = pathPoints[i];
-        left.push(new THREE.Vector3(p.x + sideX * width / 2, p.y + 0.006, p.z + sideZ * width / 2));
-        right.push(new THREE.Vector3(p.x - sideX * width / 2, p.y + 0.006, p.z - sideZ * width / 2));
-      }
-      const vertices = [];
-      const indices = [];
-      for (let i = 0; i < pathPoints.length; i++) {
-        vertices.push(left[i].x, left[i].y, left[i].z, right[i].x, right[i].y, right[i].z);
-        if (i < pathPoints.length - 1) {
-          const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
-          indices.push(a, b, c, b, d, c);
-        }
-      }
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-      geometry.setIndex(indices);
-      geometry.computeVertexNormals();
-      const deck = new THREE.Mesh(geometry, material);
-      deck.material.side = THREE.DoubleSide;
-      deck.userData.isTrackFloor = true;
-      deck.receiveShadow = true;
-      root.add(deck);
-      return { deck, left, right };
-    }
-
-    function makePiece(type, entry, heading) {
-      const root = new THREE.Group();
-      root.position.copy(entry);
-      root.rotation.y = heading;
-      // Procedural textures keep the prototype self-contained (no external image downloads).
-      const turfCanvas = document.createElement('canvas');
-      turfCanvas.width = turfCanvas.height = 256;
-      const tc = turfCanvas.getContext('2d');
-      tc.fillStyle = '#4f9147'; tc.fillRect(0,0,256,256);
-      for (let i=0;i<1800;i++) {
-        const x=Math.random()*256, y=Math.random()*256, h=3+Math.random()*9;
-        tc.strokeStyle = Math.random()>.5 ? 'rgba(177,218,112,.42)' : 'rgba(24,70,34,.35)';
-        tc.lineWidth=1; tc.beginPath(); tc.moveTo(x,y); tc.lineTo(x-1,y-h); tc.stroke();
-      }
-      const turfTexture = new THREE.CanvasTexture(turfCanvas);
-      turfTexture.wrapS = turfTexture.wrapT = THREE.RepeatWrapping;
-      turfTexture.repeat.set(2,2);
-      const turf = new THREE.MeshStandardMaterial({ color: 0xffffff, map:turfTexture, roughness: 0.96, side: THREE.DoubleSide });
-      const woodCanvas = document.createElement('canvas'); woodCanvas.width=256; woodCanvas.height=64;
-      const wc=woodCanvas.getContext('2d'); wc.fillStyle='#967044'; wc.fillRect(0,0,256,64);
-      for(let y=5;y<64;y+=12){wc.strokeStyle='rgba(48,27,12,.32)';wc.lineWidth=2;wc.beginPath();wc.moveTo(0,y);wc.bezierCurveTo(70,y-5,150,y+5,256,y);wc.stroke();}
-      const woodTexture=new THREE.CanvasTexture(woodCanvas);
-      woodTexture.wrapS=woodTexture.wrapT=THREE.RepeatWrapping; woodTexture.repeat.set(2,1);
-      const trim = new THREE.MeshStandardMaterial({ color: 0xffffff, map:woodTexture, roughness: 0.78 });
-      const dark = new THREE.MeshStandardMaterial({ color: 0x355d36, roughness: 0.9 });
-      const accent = new THREE.MeshStandardMaterial({ color: 0xf1f0df, roughness: 0.65 });
-      const path = [];
-      let width = TRACK_WIDTH;
-      let turn = 0;
-      let endLocal = new THREE.Vector3(0, 0, -1);
-
-      const addLinePath = (length, heightFn = () => 0, samples = 12) => {
-        for (let i = 0; i <= samples; i++) {
-          const u = i / samples;
-          path.push({ x: 0, y: heightFn(u), z: -length * u });
-        }
-        endLocal.set(0, heightFn(1), -length);
-      };
-
-      if (type === 'start') {
-        width = 1.28;
-        addLinePath(1.25, () => 0, 14);
-      } else if (type === 'end') {
-        width = 1.28;
-        addLinePath(1.0, () => 0, 14);
-      } else if (type === 'straight') {
-        addLinePath(1.0, () => 0, 10);
-      } else if (type === 'curveLeft' || type === 'curveRight') {
-        // A true quarter-circle centerline with a generous 1.15 m radius.
-        const radius = 1.15;
-        const count = 28;
-        for (let i = 0; i <= count; i++) {
-          const t = (Math.PI / 2) * (i / count);
-          if (type === 'curveLeft') path.push({ x: -radius + radius * Math.cos(t), y: 0, z: -radius * Math.sin(t) });
-          else path.push({ x: radius - radius * Math.cos(t), y: 0, z: -radius * Math.sin(t) });
-        }
-        endLocal.set(type === 'curveLeft' ? -radius : radius, 0, -radius);
-        turn = type === 'curveLeft' ? Math.PI / 2 : -Math.PI / 2;
-      } else if (type === 'rampUp') {
-        addLinePath(1.0, u => 0.30 * u, 16);
-      } else if (type === 'rampDown') {
-        addLinePath(1.0, u => -0.30 * u, 16);
-      } else if (type === 'bridge') {
-        addLinePath(1.35, u => 0.20 * Math.sin(Math.PI * u), 20);
-      } else if (type === 'wall' || type === 'bumper') {
-        // Obstacles still sit on a complete piece of floor with both side rails.
-        addLinePath(1.0, () => 0, 10);
-      }
-
-      const { deck, left, right } = addRibbonDeck(root, path, width, turf);
-      const surfaces = [];
-      const localRails = [];
-      for (let i = 0; i < path.length; i++) {
-        localRails.push({ left: left[i].clone().setY(path[i].y + 0.006 + RAIL_HEIGHT / 2), right: right[i].clone().setY(path[i].y + 0.006 + RAIL_HEIGHT / 2) });
-        if (i < path.length - 1) {
-          const a = path[i], b = path[i + 1];
-          surfaces.push({
-            a: { ...transformTrackPoint(a, entry, heading), y: entry.y + a.y + 0.006 },
-            b: { ...transformTrackPoint(b, entry, heading), y: entry.y + b.y + 0.006 },
-            halfWidth: width / 2 - 0.012
-          });
-        }
-      }
-
-      const addRailTube = sideName => {
-        const midPts = localRails.map(pair => pair[sideName]);
-        const bottomPts = midPts.map((p, i) => new THREE.Vector3(p.x, path[i].y + 0.006, p.z));
-        const topPts = midPts.map((p, i) => new THREE.Vector3(p.x, path[i].y + 0.006 + RAIL_HEIGHT, p.z));
-        // Continuous vertical side wall follows the entire straight, curve, ramp or bridge.
-        const wallVertices = [], wallIndices = [];
-        for (let i = 0; i < bottomPts.length; i++) {
-          const b = bottomPts[i], t = topPts[i];
-          wallVertices.push(b.x, b.y, b.z, t.x, t.y, t.z);
-          if (i < bottomPts.length - 1) {
-            const a = i * 2, c = a + 2;
-            wallIndices.push(a, c, a + 1, a + 1, c, c + 1);
-          }
-        }
-        const wallGeometry = new THREE.BufferGeometry();
-        wallGeometry.setAttribute('position', new THREE.Float32BufferAttribute(wallVertices, 3));
-        wallGeometry.setIndex(wallIndices);
-        wallGeometry.computeVertexNormals();
-        const wall = new THREE.Mesh(wallGeometry, new THREE.MeshStandardMaterial({ color: 0xd9d1b9, roughness: 0.82, side: THREE.DoubleSide }));
-        root.add(wall);
-        // Rounded top cap makes each edge read as a raised safety rail.
-        const capCurve = new THREE.CatmullRomCurve3(topPts);
-        const cap = new THREE.Mesh(new THREE.TubeGeometry(capCurve, Math.max(12, topPts.length * 2), 0.025, 7, false), trim);
-        root.add(cap);
-        for (let i = 0; i < midPts.length - 1; i++) {
-          const a = midPts[i], b = midPts[i + 1];
-          const wa = transformTrackPoint(a, entry, heading), wb = transformTrackPoint(b, entry, heading);
-          // Capsule collision runs along the full height of each side wall.
-          root.userData._railColliders = root.userData._railColliders || [];
-          root.userData._railColliders.push({
-            kind: 'capsule', ax: wa.x, az: wa.z, bx: wb.x, bz: wb.z,
-            y: (wa.y + wb.y) / 2, radius: Math.max(0.075, RAIL_THICKNESS * 0.9)
-          });
-        }
-      };
-      addRailTube('left');
-      addRailTube('right');
-
-      // The starting platform has a visible tee/launch line.
-      if (type === 'start') {
-        const tee = new THREE.Mesh(new THREE.BoxGeometry(width * 0.62, 0.009, 0.025), accent);
-        tee.position.set(0, 0.014, -0.23);
-        root.add(tee);
-        const teeDot = new THREE.Mesh(new THREE.CircleGeometry(0.045, 18), accent);
-        teeDot.rotation.x = -Math.PI / 2;
-        teeDot.position.set(0, 0.016, -0.12);
-        root.add(teeDot);
-      }
-
-      if (type === 'end') {
-        // End platform closes the lane with a visible timber stop across the width.
-        const stop = new THREE.Mesh(new THREE.BoxGeometry(width, 0.16, 0.10), trim);
-        stop.position.set(0, 0.09, -0.94);
-        root.add(stop);
-        const a=transformTrackPoint({x:-width/2,y:0.09,z:-0.94},entry,heading);
-        const b=transformTrackPoint({x: width/2,y:0.09,z:-0.94},entry,heading);
-        root.userData._railColliders.push({kind:'capsule',ax:a.x,az:a.z,bx:b.x,bz:b.z,y:0.09,radius:0.09});
-        const stripe = new THREE.Mesh(new THREE.BoxGeometry(width*0.72,0.012,0.025),accent);
-        stripe.position.set(0,0.18,-0.80); root.add(stripe);
-      }
-
-      // Obstacle models are centered on their own fully-floored segment.
-      const obstacleY = (u) => path[Math.min(path.length - 1, Math.round(u * (path.length - 1)))].y;
-      if (type === 'wall') {
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(width - 0.12, 0.16, 0.09), trim);
-        wall.position.set(0, obstacleY(0.52) + 0.085, -0.52);
-        root.add(wall);
-        const a = transformTrackPoint({ x: -width / 2 + 0.06, y: obstacleY(0.52) + 0.085, z: -0.52 }, entry, heading);
-        const b = transformTrackPoint({ x: width / 2 - 0.06, y: obstacleY(0.52) + 0.085, z: -0.52 }, entry, heading);
-        root.userData._railColliders.push({ kind: 'capsule', ax: a.x, az: a.z, bx: b.x, bz: b.z, y: (a.y + b.y) / 2, radius: 0.045 });
-      } else if (type === 'bumper') {
-        const bump = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.15, 24), new THREE.MeshStandardMaterial({ color: 0xe4a63a, roughness: 0.43 }));
-        bump.position.set(0, obstacleY(0.52) + 0.083, -0.52);
-        root.add(bump);
-        const c = transformTrackPoint({ x: 0, y: obstacleY(0.52) + 0.083, z: -0.52 }, entry, heading);
-        root.userData._railColliders.push({ kind: 'circle', x: c.x, z: c.z, y: c.y, radius: 0.145 });
-      } else if (type === 'bridge') {
-        // Small supports make the arched bridge read as a raised piece.
-        for (const z of [-0.28, -0.68, -1.08]) {
-          const u = Math.abs(z) / 1.35;
-          const deckY = 0.20 * Math.sin(Math.PI * u);
-          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.055, Math.max(0.04, deckY), 0.055), dark);
-          leg.position.set(0, deckY / 2, z);
-          root.add(leg);
-        }
-      }
-
-      const endWorld = transformTrackPoint({ x: endLocal.x, y: endLocal.y, z: endLocal.z }, entry, heading);
-      root.userData.editorPiece = true;
-      root.userData.pieceType = type;
-      root.userData.surfaces = surfaces;
-      root.userData.floorMeshes = [deck];
-      root.userData.colliders = root.userData._railColliders || [];
-      delete root.userData._railColliders;
-      root.userData.exit = new THREE.Vector3(endWorld.x, endWorld.y, endWorld.z);
-      root.userData.headingDelta = turn;
-      root.userData.deckWidth = width;
-      return root;
-    }
-
-    function addNextPiece() {
-      if (!course) return;
-      if (placedPieces.length && placedPieces[placedPieces.length-1].userData.pieceType === 'end') {
-        editorHelp.textContent = 'The end platform closes the course. Undo it before adding more pieces.';
-        return;
-      }
-      if (pieceType.value === 'start' && placedPieces.length > 0) {
-        editorHelp.textContent = 'The starting platform can only be the first piece. Choose another piece to continue.';
-        return;
-      }
-      if (pieceType.value !== 'start' && placedPieces.length === 0) {
-        editorHelp.textContent = 'Start with the Starting platform so the course has a clear tee-off point.';
-        return;
-      }
-      if (pieceType.value === 'rampDown' && trackCursor.y < 0.29) {
-        editorHelp.textContent = 'A down ramp needs an elevated track. Add a ramp up first.';
-        return;
-      }
-      const entry = trackCursor.clone();
-      const headingBefore = trackHeading;
-      const piece = makePiece(pieceType.value, entry, trackHeading);
-      const exit = piece.userData.exit;
-      if (Math.abs(exit.x) > BUILD_LIMIT || Math.abs(exit.z) > BUILD_LIMIT) {
-        editorHelp.textContent = `Build-area edge reached (${BUILD_LIMIT * 2} m across before scaling). Add a curve to turn back into the build area.`;
-        piece.geometry?.dispose?.();
-        return;
-      }
-      piece.userData.cursorBefore = entry;
-      piece.userData.headingBefore = headingBefore;
-      piece.userData.cursorAfter = exit.clone();
-      piece.userData.headingAfter = headingBefore + piece.userData.headingDelta;
-      course.add(piece);
-      placedPieces.push(piece);
-      trackCursor.copy(exit);
-      trackHeading = piece.userData.headingAfter;
-      redoPieces.length = 0;
-      trackSurfaces.push(...piece.userData.surfaces);
-      trackFloorMeshes.push(...piece.userData.floorMeshes);
-      obstacleColliders.push(...piece.userData.colliders);
-      refreshEditorButtons();
-      const label = pieceType.options[pieceType.selectedIndex].text;
-      editorHelp.textContent = `${label} connected. Build area: ${BUILD_LIMIT * 2} × ${BUILD_LIMIT * 2} m before scaling.`;
-    }
-
-    function removePieceFromPhysics(piece) {
-      for (const surface of piece.userData.surfaces || []) {
-        const index = trackSurfaces.indexOf(surface);
-        if (index >= 0) trackSurfaces.splice(index, 1);
-      }
-      for (const floor of piece.userData.floorMeshes || []) {
-        const index = trackFloorMeshes.indexOf(floor);
-        if (index >= 0) trackFloorMeshes.splice(index, 1);
-      }
-      for (const collider of piece.userData.colliders || []) {
-        const index = obstacleColliders.indexOf(collider);
-        if (index >= 0) obstacleColliders.splice(index, 1);
-      }
-    }
-
-    function addPieceToPhysics(piece) {
-      trackSurfaces.push(...(piece.userData.surfaces || []));
-      trackFloorMeshes.push(...(piece.userData.floorMeshes || []));
-      obstacleColliders.push(...(piece.userData.colliders || []));
-    }
-
-    function undoPiece() {
-      const piece = placedPieces.pop();
-      if (!piece) return;
-      course.remove(piece);
-      removePieceFromPhysics(piece);
-      redoPieces.push(piece);
-      trackCursor.copy(piece.userData.cursorBefore);
-      trackHeading = piece.userData.headingBefore;
-      refreshEditorButtons();
-      editorHelp.textContent = 'Last piece removed. You can redo it.';
-    }
-
-    function redoPiece() {
-      const piece = redoPieces.pop();
-      if (!piece) return;
-      course.add(piece);
-      placedPieces.push(piece);
-      addPieceToPhysics(piece);
-      trackCursor.copy(piece.userData.cursorAfter);
-      trackHeading = piece.userData.headingAfter;
-      refreshEditorButtons();
-      editorHelp.textContent = 'Piece restored.';
-    }
-
-
-    function updateScale() {
-      const value = Number(scaleInput.value);
-      scaleValue.textContent = `${value.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}×`;
-      if (course) course.scale.setScalar(value);
-    }
-    scaleInput.addEventListener('input', updateScale);
-
-    function resetBall() {
-      if (!ball || !ball.visible) return;
-      ball.position.copy(ballStartPosition);
-      ballState.velocity.set(0, 0, 0);
-      ballState.holed = false;
-      ballState.charging = false;
-      powerHud.style.display = 'none';
-      gameMessage.textContent = 'Point to aim · Hold to charge · Release to shoot';
-    }
-
-    function findTrackSurface(x, z) {
-      let best = null;
-      let bestDistanceSq = Infinity;
-      for (const segment of trackSurfaces) {
-        const dx = segment.b.x - segment.a.x;
-        const dz = segment.b.z - segment.a.z;
-        const lengthSq = dx * dx + dz * dz;
-        const t = lengthSq > 1e-10 ? THREE.MathUtils.clamp(((x - segment.a.x) * dx + (z - segment.a.z) * dz) / lengthSq, 0, 1) : 0;
-        const qx = segment.a.x + dx * t;
-        const qz = segment.a.z + dz * t;
-        const ox = x - qx, oz = z - qz;
-        const distanceSq = ox * ox + oz * oz;
-        if (distanceSq <= segment.halfWidth * segment.halfWidth && distanceSq < bestDistanceSq) {
-          bestDistanceSq = distanceSq;
-          const dy = segment.b.y - segment.a.y;
-          const tangent = new THREE.Vector3(dx, dy, dz).normalize();
-          const horizontalSide = new THREE.Vector3(-dz, 0, dx).normalize();
-          const normal = horizontalSide.clone().cross(tangent).normalize();
-          if (normal.y < 0) normal.negate();
-          best = {
-            y: segment.a.y + dy * t,
-            tangent,
-            normal,
-            distance: Math.sqrt(distanceSq),
-            halfWidth: segment.halfWidth
-          };
-        }
-      }
-      return best;
-    }
-
-    function resolveRailCollisions() {
-      for (const collider of obstacleColliders) {
-        if (Math.abs(ball.position.y - (collider.y ?? ball.position.y)) > ballRadius + 0.10) continue;
-        let qx, qz, radius;
-        if (collider.kind === 'circle') {
-          qx = collider.x; qz = collider.z; radius = collider.radius;
-        } else {
-          const dx = collider.bx - collider.ax, dz = collider.bz - collider.az;
-          const lengthSq = dx * dx + dz * dz;
-          const t = lengthSq > 1e-10 ? THREE.MathUtils.clamp(((ball.position.x - collider.ax) * dx + (ball.position.z - collider.az) * dz) / lengthSq, 0, 1) : 0;
-          qx = collider.ax + dx * t;
-          qz = collider.az + dz * t;
-          radius = collider.radius;
-        }
-        let nx = ball.position.x - qx, nz = ball.position.z - qz;
-        let distance = Math.hypot(nx, nz);
-        const minDistance = radius + ballRadius;
-        if (distance < minDistance) {
-          if (distance < 1e-6) { nx = 1; nz = 0; distance = 1; }
-          nx /= distance; nz /= distance;
-          ball.position.x = qx + nx * minDistance;
-          ball.position.z = qz + nz * minDistance;
-          const dot = ballState.velocity.x * nx + ballState.velocity.z * nz;
-          if (dot < 0) {
-            ballState.velocity.x -= 1.72 * dot * nx;
-            ballState.velocity.z -= 1.72 * dot * nz;
-          }
-        }
-      }
-    }
-
-    function updateBall(dt) {
-      if (!ball || !ball.visible || !course || ballState.holed || dt <= 0) return;
-      const gravityWorld = new THREE.Vector3(0, -9.81, 0);
-      const gravityLocal = gravityWorld.applyQuaternion(course.quaternion.clone().invert());
-      let support = findTrackSurface(ball.position.x, ball.position.z);
-      const supportedNow = support && ball.position.y <= support.y + ballRadius + 0.075 && ball.position.y >= support.y + ballRadius - 0.10;
-
-      if (supportedNow) {
-        // Gravity is projected onto the local track plane. On a ramp this makes
-        // the ball roll downhill; on a flat piece the vertical component is cancelled.
-        const normalGravity = gravityLocal.dot(support.normal);
-        const tangentGravity = gravityLocal.clone().addScaledVector(support.normal, -normalGravity);
-        ballState.velocity.addScaledVector(tangentGravity, dt);
-        const intoFloor = ballState.velocity.dot(support.normal);
-        if (intoFloor < 0) ballState.velocity.addScaledVector(support.normal, -intoFloor);
-        ball.position.addScaledVector(ballState.velocity, dt);
-        const nextSupport = findTrackSurface(ball.position.x, ball.position.z);
-        if (nextSupport) {
-          const deckTop = nextSupport.y + ballRadius;
-          if (ball.position.y < deckTop) ball.position.y = deckTop;
-          const normalSpeed = ballState.velocity.dot(nextSupport.normal);
-          if (normalSpeed < 0) ballState.velocity.addScaledVector(nextSupport.normal, -normalSpeed);
-        }
-        // Rolling resistance acts along the surface, while slope gravity remains active.
-        const speed = ballState.velocity.length();
-        if (speed > 0) {
-          const nextSpeed = Math.max(0, speed - 0.34 * dt);
-          ballState.velocity.multiplyScalar(nextSpeed / speed);
-          if (nextSpeed < 0.018) ballState.velocity.set(0, 0, 0);
-        }
-      } else {
-        // No deck under the ball: it is genuinely airborne and falls under gravity.
-        ballState.velocity.addScaledVector(gravityLocal, dt);
-        ball.position.addScaledVector(ballState.velocity, dt);
-        ballState.velocity.multiplyScalar(Math.max(0, 1 - 0.015 * dt));
-      }
-
-      resolveRailCollisions();
-
-      // Ball spin is a visual cue for rolling rather than a separate physics approximation.
-      const planarSpeed = Math.hypot(ballState.velocity.x, ballState.velocity.z);
-      if (planarSpeed > 0.0001) {
-        ball.rotation.x += ballState.velocity.z * dt / ballRadius;
-        ball.rotation.z -= ballState.velocity.x * dt / ballRadius;
-      }
-
-      if (holeGroup?.visible) {
-        const dx = ball.position.x - holePosition.x;
-        const dz = ball.position.z - holePosition.z;
-        if (Math.hypot(dx, dz) < 0.054 - ballRadius * 0.25 && planarSpeed < 0.9 && Math.abs(ball.position.y - (holePosition.y + ballRadius)) < 0.12) {
-          ballState.holed = true;
-          ballState.velocity.set(0, 0, 0);
-          ball.position.set(holePosition.x, holePosition.y + 0.004, holePosition.z);
-          gameMessage.textContent = '🎉 In the hole! Tap the course to play again';
-          setStatus('Ball holed!');
-        }
-      }
-    }
-
-    function setPlacementMode(mode) {
-      if (!editorOpen) return;
-      placementMode = placementMode === mode ? null : mode;
-      refreshEditorButtons();
-      editorHelp.textContent = placementMode === 'ball'
-        ? 'Tap directly on a track floor to place the golf ball.'
-        : placementMode === 'hole'
-          ? 'Tap directly on a track floor to place the hole and flag.'
-          : 'Placement cancelled. Choose a piece to continue building.';
-    }
-
-    function placeMarkerFromScreen(event) {
-      if (!placementMode || !course || !renderer) return false;
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointerNdc.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-      course.updateMatrixWorld(true);
-      const xrCamera = renderer.xr.getCamera(camera);
-      const rayCamera = xrCamera?.cameras?.[0] || xrCamera || camera;
-      raycaster.setFromCamera(pointerNdc, rayCamera);
-      const hits = raycaster.intersectObjects(trackFloorMeshes, false);
-      if (!hits.length) {
-        editorHelp.textContent = 'No track floor there. Aim at the green surface and tap again.';
-        return true;
-      }
-      const localPoint = course.worldToLocal(hits[0].point.clone());
-      if (placementMode === 'ball') {
-        ballStartPosition.set(localPoint.x, localPoint.y + ballRadius + 0.004, localPoint.z);
-        ball.position.copy(ballStartPosition);
-        ball.rotation.set(0, 0, 0);
-        ball.visible = true;
-        ballState.velocity.set(0, 0, 0);
-        ballState.holed = false;
-        ballState.strokes = 0;
-        strokesLabel.textContent = 'Strokes: 0';
-        gameMessage.textContent = 'Ball placed. Point to aim · Hold to charge · Release to shoot';
-        setStatus('Ball placed on track');
-        editorHelp.textContent = 'Golf ball placed! You can move it again or place the hole.';
-      } else {
-        holePosition.set(localPoint.x, localPoint.y, localPoint.z);
-        holeGroup.position.copy(holePosition);
-        holeGroup.visible = true;
-        setStatus('Hole placed on track');
-        editorHelp.textContent = 'Hole and flag placed! You can move either marker again.';
-      }
-      placementMode = null;
-      refreshEditorButtons();
+  async function startCamera(){
+    try{
+      if(!navigator.mediaDevices?.getUserMedia)throw Error('Camera requires HTTPS and a supported browser.');
+      if(stream)stream.getTracks().forEach(t=>t.stop());
+      stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:60}}});
+      videos.forEach(v=>{v.srcObject=stream;v.play().catch(()=>{});});
+      setStatus('Camera active · duplicated passthrough feed.');
       return true;
-    }
-
-    function startCharge(event) {
-      if (!placed || !session || editorOpen || !ball?.visible || ballState.holed || ballState.charging) return;
-      const target = event.target;
-      if (target.closest('button, input, label, #editorPanel, .panel')) return;
-      ballState.charging = true;
-      ballState.chargeStart = performance.now();
-      powerHud.style.display = 'block';
-      event.preventDefault();
-    }
-
-    function releaseShot() {
-      if (!ballState.charging || !ball || !course) return;
-      const heldSeconds = Math.min(1.8, (performance.now() - ballState.chargeStart) / 1000);
-      const power = Math.max(0.08, heldSeconds / 1.8);
-      ballState.charging = false;
-      powerHud.style.display = 'none';
-
-      // Use the current XR camera facing direction, flattened onto the course.
-      const xrCamera = renderer.xr.getCamera(camera);
-      const worldForward = new THREE.Vector3();
-      xrCamera.getWorldDirection(worldForward);
-      const localForward = worldForward.applyQuaternion(course.quaternion.clone().invert());
-      localForward.y = 0;
-      if (localForward.lengthSq() < 0.0001) {
-        gameMessage.textContent = 'Tilt your phone slightly toward the course to aim';
-        return;
+    }catch(e){setStatus('Camera error: '+e.message);return false;}
+  }
+  // Quaternion helpers. DeviceOrientation is an intrinsic Z-X'-Y'' rotation.
+  function qMul(a,b){
+    return [
+      a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3],
+      a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2],
+      a[0]*b[2]-a[1]*b[3]+a[2]*b[0]+a[3]*b[1],
+      a[0]*b[3]+a[1]*b[2]-a[2]*b[1]+a[3]*b[0]
+    ];
+  }
+  function qAxis(axis,angle){
+    const s=Math.sin(angle/2),c=Math.cos(angle/2);
+    return [c,axis[0]*s,axis[1]*s,axis[2]*s];
+  }
+  function qInverse(q){return [q[0],-q[1],-q[2],-q[3]];}
+  function qRotate(q,v){
+    const p=[0,v[0],v[1],v[2]],r=qMul(qMul(q,p),qInverse(q));
+    return [r[1],r[2],r[3]];
+  }
+  function orientationQuaternion(e){
+    const rad=Math.PI/180;
+    const alpha=(e.alpha||0)*rad;
+    const beta=(e.beta||0)*rad;
+    const gamma=(e.gamma||0)*rad;
+    const screenAngle=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*rad;
+    const qz=qAxis([0,0,1],alpha);
+    const qx=qAxis([1,0,0],beta);
+    const qy=qAxis([0,1,0],gamma);
+    const qScreen=qAxis([0,0,1],-screenAngle);
+    return qMul(qMul(qMul(qz,qx),qy),qScreen);
+  }
+  function onOrientation(e){
+    if(!gyroEnabled||e.alpha==null||e.beta==null||e.gamma==null)return;
+    const current=orientationQuaternion(e);
+    if(!referenceOrientation){referenceOrientation=current;return;}
+    // Keep both forward and up vectors so rotating the headset around its
+    // viewing axis produces real camera roll instead of being discarded.
+    const relative=qMul(qInverse(referenceOrientation),current);
+    targetForward=normalize3(qRotate(relative,[0,0,-1]));
+    targetUp=normalize3(qRotate(relative,[0,1,0]));
+  }
+  window.addEventListener('deviceorientation',onOrientation,true);
+  async function enableGyro(){
+    try{
+      if(typeof DeviceOrientationEvent==='undefined')throw Error('Device orientation unavailable.');
+      if(typeof DeviceOrientationEvent.requestPermission==='function'){
+        const result=await DeviceOrientationEvent.requestPermission();if(result!=='granted')throw Error('Motion permission denied.');
       }
-      localForward.normalize();
-      const shotSpeed = 0.55 + power * 3.0;
-      ballState.velocity.set(localForward.x * shotSpeed, 0, localForward.z * shotSpeed);
-      ballState.strokes += 1;
-      strokesLabel.textContent = `Strokes: ${ballState.strokes}`;
-      gameMessage.textContent = `Shot ${ballState.strokes} · ${Math.round(power * 100)}% power`;
-      setStatus('Ball in motion');
+      gyroEnabled=true;referenceOrientation=null;
+      targetForward=[0,0,-1];targetUp=[0,1,0];
+      setStatus('Gyroscope active · yaw, pitch, and roll are tracked.');
+    }catch(e){setStatus('Gyroscope error: '+e.message);}
+  }
+  function recenter(){
+    if(xrMode){
+      xrRecenterRequested=true;
+      setStatus('6DoF view recentering · hold the phone facing forward.');
+      return;
     }
+    referenceOrientation=null;
+    targetForward=[0,0,-1];targetUp=[0,1,0];
+    smoothForward=[0,0,-1];smoothUp=[0,1,0];
+    setStatus('View recentered. Hold your preferred forward direction for a moment.');
+  }
+  async function fullscreen(){try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();else await document.exitFullscreen();}catch(e){setStatus('Fullscreen error: '+e.message);}}
+  async function startSixDof(){
+    if(xrStarting||xrMode)return;
+    xrStarting=true;
+    let session=null;
+    const gl=renderers[0]?.gl;
+    const oldStream=stream;
 
-    function updateAimGuide() {
-      if (!placed || !course || !ball?.visible || !aimGuide || !session) return;
-      const xrCamera = renderer.xr.getCamera(camera);
-      xrCamera.getWorldDirection(aimDirection);
-      aimDirection.applyQuaternion(course.quaternion.clone().invert());
-      aimDirection.y = 0;
-      if (aimDirection.lengthSq() < 0.0001) {
-        aimGuide.line.visible = false;
-        aimGuide.head.visible = false;
-        return;
+    try{
+      if(!navigator.xr)throw Error('WebXR is unavailable in this browser.');
+      if(typeof XRWebGLLayer==='undefined')throw Error('XRWebGLLayer is unavailable.');
+      if(!gl)throw Error('WebGL2 renderer did not initialize.');
+
+      // Immersive AR is the WebXR mode that can activate ARCore world
+      // tracking. It owns the rear camera while active, so release getUserMedia
+      // first and let the AR compositor provide the passthrough background.
+      if(oldStream){
+        oldStream.getTracks().forEach(track=>track.stop());
+        stream=null;
       }
-      aimDirection.normalize();
-      const start = new THREE.Vector3(ball.position.x, ballRadius + 0.012, ball.position.z);
-      const end = start.clone().addScaledVector(aimDirection, 0.85);
-      const positions = aimGuide.line.geometry.attributes.position;
-      positions.setXYZ(0, start.x, start.y, start.z);
-      positions.setXYZ(1, end.x, end.y, end.z);
-      positions.needsUpdate = true;
-      aimGuide.line.geometry.computeBoundingSphere();
-      aimGuide.line.computeLineDistances();
-      aimGuide.head.position.copy(end);
-      aimGuide.head.position.addScaledVector(aimDirection, 0.07);
-      aimGuide.head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), aimDirection.clone().negate());
-      aimGuide.line.visible = ball.visible && !ballState.holed;
-      aimGuide.head.visible = ball.visible && !ballState.holed;
-      aimHud.style.display = ballState.holed ? 'none' : 'block';
-    }
+      videos.forEach(video=>{video.pause();video.srcObject=null;});
 
-    function updateChargeHud() {
-      if (!ballState.charging) return;
-      const power = Math.min(1, (performance.now() - ballState.chargeStart) / 1800);
-      powerFill.style.width = `${power * 100}%`;
-      powerLabel.textContent = `Shot power ${Math.round(power * 100)}%`;
-    }
+      // Start the session request directly in the user's button gesture.
+      const sessionPromise=navigator.xr.requestSession('immersive-ar',{
+        requiredFeatures:['local'],
+        optionalFeatures:['local-floor']
+      });
+      if(!gl.makeXRCompatible)throw Error('This browser cannot make WebGL XR-compatible.');
+      await gl.makeXRCompatible();
+      session=await sessionPromise;
 
-    function initThree() {
-      scene = new THREE.Scene();
-      camera = new THREE.PerspectiveCamera();
-      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, });
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-      renderer.setSize(innerWidth, innerHeight);
-      renderer.xr.enabled = true;
-      renderer.xr.setReferenceSpaceType('local');
-      renderer.setClearColor(0x000000, 0);
-      scene.add(new THREE.HemisphereLight(0xffffff, 0x52634c, 1.5));
-      const sun = new THREE.DirectionalLight(0xffffff, 1.1);
-      sun.position.set(2, 5, 3);
-      scene.add(sun);
+      if(session.environmentBlendMode!=='alpha-blend'){
+        throw Error('The browser did not provide transparent AR camera passthrough (blend mode: '+session.environmentBlendMode+').');
+      }
 
-      reticle = new THREE.Group();
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.10, 0.13, 32),
-        new THREE.MeshBasicMaterial({ color: 0xb8f36b, side: THREE.DoubleSide })
-      );
-      ring.rotation.x = -Math.PI / 2;
-      reticle.add(ring);
-      reticle.matrixAutoUpdate = false;
-      reticle.visible = false;
-      scene.add(reticle);
+      const layer=new XRWebGLLayer(session,gl,{
+        alpha:true,antialias:true,depth:true,stencil:false
+      });
+      session.updateRenderState({baseLayer:layer});
+      const referenceSpace=await session.requestReferenceSpace('local');
 
-      renderer.setAnimationLoop((time, frame) => {
-        const dt = lastFrameTime ? Math.min((time - lastFrameTime) / 1000, 0.05) : 0;
-        lastFrameTime = time;
-        if (frame && session && hitTestSource) {
-          const referenceSpace = renderer.xr.getReferenceSpace();
-          const results = frame.getHitTestResults(hitTestSource);
-          hasHit = results.length > 0;
-          if (hasHit) {
-            const pose = results[0].getPose(referenceSpace);
-            reticle.visible = true;
-            reticle.matrix.fromArray(pose.transform.matrix);
-            reticle.matrix.decompose(reticle.position, reticle.quaternion, reticle.scale);
-            reticleUI.style.display = 'none';
-            hint.style.display = placed ? 'none' : 'block';
-            if (!placed) hint.textContent = 'Surface found! Point at a good spot and tap “Place course”.';
-            placeButton.disabled = false;
-            setStatus(placed ? 'Course placed' : 'Surface detected');
-          } else {
-            reticle.visible = false;
-            placeButton.disabled = true;
-            if (!placed) {
-              hint.style.display = 'block';
-              hint.textContent = 'Looking for a surface… move your phone slowly to scan the room.';
-              setStatus('Scanning for surfaces…');
-            }
-          }
+      xrSession=session;
+      xrMode=true;
+      xrOrigin=null;
+      xrViewMatrix=null;
+      xrRecenterRequested=false;
+      xrLastEmulatedPosition=null;
+      xrLastFailure='';
+      gazeTarget=null;gazeElapsed=0;gazeFired=null;
+
+      document.getElementById('setup').classList.add('hidden');
+      document.getElementById('showSetup').classList.add('visible');
+      setStatus('Immersive AR active · waiting for ARCore tracking…');
+
+      session.addEventListener('end',()=>{
+        if(xrSession===session){
+          xrSession=null;
+          xrMode=false;
+          xrOrigin=null;
+          xrViewMatrix=null;
+          xrLastEmulatedPosition=null;
+          document.getElementById('showSetup').classList.remove('visible');
+          setStatus(xrLastFailure
+            ? '6DoF stopped after a rendering error: '+xrLastFailure
+            : '6DoF session ended. Camera + gyroscope mode is available again.');
+          if(!stream)startCamera();
         }
-        updateChargeHud();
-        if (placed) { updateBall(dt); updateAimGuide(); }
-        renderer.render(scene, camera);
-      });
-    }
+      },{once:true});
 
-    async function startAR() {
-      if (!navigator.xr) throw new Error('WebXR is not available in this browser. Try a current version of Chrome on Android.');
-      const supported = await navigator.xr.isSessionSupported('immersive-ar');
-      if (!supported) throw new Error('This browser/device does not support immersive AR. Check ARCore availability.');
-      session = await navigator.xr.requestSession('immersive-ar', {
-        requiredFeatures: ['hit-test', 'dom-overlay'],
-        domOverlay: { root: document.body }
-      });
-      await renderer.xr.setSession(session);
-      viewerSpace = await session.requestReferenceSpace('viewer');
-      hitTestSource = await session.requestHitTestSource({ space: viewerSpace });
-      session.addEventListener('end', onSessionEnd, { once: true });
-      startButton.hidden = true;
-      exitButton.hidden = false;
-      hint.style.display = 'block';
-      hint.textContent = 'Move your phone slowly to scan the room.';
-      setStatus('AR running');
-    }
+      let previousTime=0;
+      const onXRFrame=(time,frame)=>{
+        if(xrSession!==session||!xrMode)return;
+        session.requestAnimationFrame(onXRFrame);
+        try{
+        const pose=frame.getViewerPose(referenceSpace);
+        if(!pose){
+          if(time>5000)setStatus('AR session is active but ARCore has not supplied a viewer pose yet. Move the phone gently and check AR services.');
+          return;
+        }
 
-    function placeCourse() {
-      if (!hasHit || !reticle.visible) return;
-      if (course) scene.remove(course);
-      course = makeCourse();
-      course.userData.editorInitialized = false;
-      course.position.copy(reticle.position);
-      course.quaternion.copy(reticle.quaternion);
-      course.position.y += 0.02;
-      scene.add(course);
-      placed = true;
-      placedPieces.length = 0;
-      redoPieces.length = 0;
-      obstacleColliders.length = 0;
-      trackSurfaces.length = 0;
-      trackFloorMeshes.length = 0;
-      trackCursor.set(0, 0, 0);
-      trackHeading = startHeading;
-      placementMode = null;
-      ballState.strokes = 0;
-      strokesLabel.textContent = 'Strokes: 0';
-      gameHud.style.display = 'block';
-      toggleEditor(false);
-      editorToggle.disabled = false;
-      refreshEditorButtons();
-      updateScale();
-      hint.style.display = 'none';
-      placeButton.textContent = 'Move course';
-      setStatus('Course placed — open Track Editor to build');
-      gameMessage.textContent = 'Open Track Editor to build a course, then place the ball and hole.';
-    }
+        if(!xrOrigin||xrRecenterRequested){
+          xrOrigin=new Float32Array(pose.transform.matrix);
+          xrRecenterRequested=false;
+          gazeTarget=null;gazeElapsed=0;gazeFired=null;
+        }
+        updateXRPose(pose);
 
-    function onSessionEnd() {
-      session = null;
-      hitTestSource = null;
-      hasHit = false;
-      placed = false;
-      ball = null;
-      holeGroup = null;
-      placedPieces.length = 0; redoPieces.length = 0; obstacleColliders.length = 0; trackSurfaces.length = 0; trackFloorMeshes.length = 0;
-      gameHud.style.display = 'none';
-      aimHud.style.display = 'none';
-      toggleEditor(false); editorToggle.disabled = true;
-      if (course) { scene.remove(course); course = null; }
-      reticle.visible = false;
-      startButton.hidden = false;
-      exitButton.hidden = true;
-      placeButton.disabled = true;
-      placeButton.textContent = 'Place course';
-      hint.style.display = 'block';
-      hint.textContent = 'Start AR, then slowly move your phone to scan a surface.';
-      setStatus('AR ended');
-    }
+        const dt=Math.min(.05,(time-previousTime)/1000||.016);
+        previousTime=time;
+        updateGaze(dt);
 
-    // AR is started by the early, dependency-safe click handler above.
-    placeButton.addEventListener('click', placeCourse);
-    editorToggle.addEventListener('click', () => toggleEditor());
-    armPieceButton.addEventListener('click', () => {
-      addNextPiece();
-    });
-    rotatePieceButton.addEventListener('click', () => { if (placedPieces.length) { editorHelp.textContent = 'Connected pieces follow the path automatically. Use left and right curves to turn.'; return; } startHeading += Math.PI / 2; trackHeading = startHeading; editorHelp.textContent = `Starting direction: ${Math.round(startHeading * 180 / Math.PI)}°`; });
-    undoPieceButton.addEventListener('click', undoPiece);
-    redoPieceButton.addEventListener('click', redoPiece);
-    placeBallModeButton.addEventListener('click', () => setPlacementMode('ball'));
-    placeHoleModeButton.addEventListener('click', () => setPlacementMode('hole'));
-    document.addEventListener('pointerdown', (event) => {
-      if (event.target.closest('#editorPanel')) return;
-      if (placementMode && editorOpen) {
-        event.preventDefault();
-        placeMarkerFromScreen(event);
-        return;
+        const emulated=pose.emulatedPosition===true;
+        if(emulated!==xrLastEmulatedPosition){
+          xrLastEmulatedPosition=emulated;
+          setStatus(emulated
+            ?'AR session active, but position is emulated · true 6DoF is unavailable.'
+            :'6DoF active · ARCore is tracking position and rotation.');
+        }
+
+        // Render directly into the XR compositor's transparent framebuffer.
+        // A single phone AR view is split into two virtual eye views for the
+        // Cardboard headset; native stereo views are used when available.
+        gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);
+        gl.disable(gl.SCISSOR_TEST);
+        gl.disable(gl.DEPTH_TEST);
+        gl.colorMask(true,true,true,true);
+        gl.clearColor(0,0,0,0);
+        gl.clearDepth(1);
+        gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+
+        if(pose.views.length>=2){
+          for(const view of pose.views){
+            const viewport=layer.getViewport(view);
+            const viewFromApp=mat4Multiply(view.transform.inverse.matrix,xrOrigin);
+            drawMeshes(renderers[0],view.projectionMatrix,viewFromApp,viewport);
+          }
+        }else if(pose.views.length===1){
+          const view=pose.views[0];
+          const full=layer.getViewport(view);
+          const leftWidth=Math.floor(full.width/2);
+          const left={x:full.x,y:full.y,width:leftWidth,height:full.height};
+          const right={x:full.x+leftWidth,y:full.y,width:full.width-leftWidth,height:full.height};
+          const centerView=mat4Multiply(view.transform.inverse.matrix,xrOrigin);
+          const leftView=mat4Multiply(translationMatrix(.032,0,0),centerView);
+          const rightView=mat4Multiply(translationMatrix(-.032,0,0),centerView);
+          const fov=72*Math.PI/180;
+          drawMeshes(renderers[0],perspective(fov,left.width/left.height,.05,40),leftView,left);
+          drawMeshes(renderers[0],perspective(fov,right.width/right.height,.05,40),rightView,right);
+        }else{
+          throw Error('WebXR returned no usable eye views.');
+        }
+        }catch(frameError){
+          xrLastFailure=(frameError?.name?frameError.name+': ':'')+(frameError?.message||String(frameError));
+          setStatus('6DoF render error: '+xrLastFailure);
+          try{session.end();}catch(_){}
+        }
+      };
+
+      session.requestAnimationFrame(onXRFrame);
+    }catch(e){
+      if(session){
+        try{await session.end();}catch(_){}
       }
-      startCharge(event);
-    }, { passive: false });
-    document.addEventListener('pointerup', releaseShot);
-    document.addEventListener('pointercancel', releaseShot);
-    document.addEventListener('visibilitychange', () => { if (document.hidden) releaseShot(); });
-    document.addEventListener('click', (event) => {
-      if (ballState.holed && !editorOpen && !event.target.closest('button, input, select, #editorPanel')) {
-        ballState.strokes = 0;
-        strokesLabel.textContent = 'Strokes: 0';
-        resetBall();
-        setStatus('Ready for another round');
-      }
-    });
-    exitButton.addEventListener('click', () => session?.end());
-    addEventListener('resize', () => {
-      if (renderer) renderer.setSize(innerWidth, innerHeight);
-    });
-
-    initThree();
-    await startAR();
+      if(xrSession===session)xrSession=null;
+      xrMode=false;
+      xrOrigin=null;
+      xrViewMatrix=null;
+      document.getElementById('setup').classList.remove('hidden');
+      document.getElementById('showSetup').classList.remove('visible');
+      setStatus('6DoF unavailable: '+(e?.name?e.name+': ':'')+(e?.message||e)+' · restoring regular camera mode.');
+      if(!stream)await startCamera();
+    }finally{
+      xrStarting=false;
     }
-  </script>
+  }
+
+  function togglePanels(){showPanels=!showPanels;setStatus(showPanels?'Side panels visible.':'Side panels hidden. Control Center stays available.');}
+  const actions={
+    'START CAMERA':()=>xrMode&&xrSession?xrSession.end():startCamera(),'ENABLE GYRO':enableGyro,'RECENTER VIEW':recenter,
+    'TOGGLE SIDE PANELS':togglePanels,'FULLSCREEN':fullscreen
+  };
+
+  // The menu is a real plane in 3D. Cast a ray from the viewer through
+  // either a touch point or the center reticle and test where it hits the plane.
+  const buttonLabels=['START CAMERA','ENABLE GYRO','RECENTER VIEW','TOGGLE SIDE PANELS','FULLSCREEN'];
+  function cameraBasis(){
+    const forward=normalize3(smoothForward);
+    const right=normalize3(cross3(forward,smoothUp));
+    const up=normalize3(cross3(right,forward));
+    return {forward,right,up};
+  }
+  function rayFromScreen(canvas,x,y){
+    const nx=2*x/canvas.clientWidth-1;
+    const ny=1-2*y/canvas.clientHeight;
+    const aspect=canvas.clientWidth/canvas.clientHeight;
+    const f=1/Math.tan(72*Math.PI/360);
+    const {forward,right,up}=cameraBasis();
+    return normalize3([
+      forward[0]+right[0]*(nx*aspect/f)+up[0]*(ny/f),
+      forward[1]+right[1]*(nx*aspect/f)+up[1]*(ny/f),
+      forward[2]+right[2]*(nx*aspect/f)+up[2]*(ny/f)
+    ]);
+  }
+  function buttonAtRay(origin,direction){
+    const panel=panels.find(p=>p.id==='control');
+    const [cx,cy,cz]=panel.pos,[w,h]=panel.size;
+    if(Math.abs(direction[2])<.0001)return null;
+    const distance=(cz-origin[2])/direction[2];
+    if(distance<=0)return null;
+    const hitX=origin[0]+direction[0]*distance;
+    const hitY=origin[1]+direction[1]*distance;
+    const u=(hitX-(cx-w/2))/w*640;
+    const v=(cy+h/2-hitY)/h*420;
+    if(u<0||u>640||v<0||v>420)return null;
+
+    for(let i=0;i<buttonLabels.length;i++){
+      const col=i%2,row=Math.floor(i/2);
+      const bx=24+col*300,by=205+row*72;
+      if(u>=bx&&u<=bx+270&&v>=by&&v<=by+54)return buttonLabels[i];
+    }
+    return null;
+  }
+  function updateGaze(dt){
+    if(!gyroEnabled&&!xrMode){
+      gazeTarget=null;gazeElapsed=0;gazeFired=null;
+      reticles.forEach(r=>{r.classList.remove('dwell');r.style.setProperty('--dwell','0%');});
+      hint.textContent=defaultHint;
+      return;
+    }
+    const target=xrMode?buttonAtRay(xrGazeOrigin,xrGazeForward):buttonAtRay([0,0,0],smoothForward);
+    if(target!==gazeTarget){
+      gazeTarget=target;gazeElapsed=0;gazeFired=null;
+    }
+    if(target){
+      reticles.forEach(r=>{r.classList.add('dwell');r.style.setProperty('--dwell',Math.min(100,gazeElapsed/1.2*100)+'%');});
+      hint.textContent=gazeFired===target?'Selected: '+target:'Hold gaze on '+target+' · '+Math.max(0,1.2-gazeElapsed).toFixed(1)+'s';
+      if(gazeFired!==target){
+        gazeElapsed+=dt;
+        reticles.forEach(r=>r.style.setProperty('--dwell',Math.min(100,gazeElapsed/1.2*100)+'%'));
+        if(gazeElapsed>=1.2){
+          gazeFired=target;
+          actions[target]();
+        }
+      }
+    }else{
+      gazeElapsed=0;gazeFired=null;
+      reticles.forEach(r=>{r.classList.remove('dwell');r.style.setProperty('--dwell','0%');});
+      hint.textContent=defaultHint;
+    }
+  }
+  function handleTap(event){
+    const canvas=event.currentTarget,rect=canvas.getBoundingClientRect();
+    const x=event.clientX-rect.left,y=event.clientY-rect.top;
+    const ray=rayFromScreen(canvas,x,y);
+    const target=buttonAtRay([0,0,0],ray);
+    if(target)actions[target]();
+  }
+  canvases.forEach(c=>{
+    c.addEventListener('pointerup',handleTap);
+    c.style.touchAction='none';
+  });
+  document.getElementById('cameraBtn').onclick=startCamera;
+  document.getElementById('gyroBtn').onclick=enableGyro;
+  document.getElementById('xrBtn').onclick=startSixDof;
+  document.getElementById('recenterBtn').onclick=recenter;
+  document.getElementById('fullscreenBtn').onclick=fullscreen;
+  document.getElementById('closeBtn').onclick=()=>document.getElementById('setup').classList.add('hidden');
+  document.getElementById('showSetup').onclick=()=>document.getElementById('setup').classList.remove('hidden');
+  document.addEventListener('fullscreenchange',()=>document.getElementById('showSetup').classList.toggle('visible',!!document.fullscreenElement));
+})();
+</script>
 </body>
 </html>
