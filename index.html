@@ -34,7 +34,7 @@
 </div>
 <div id="setup">
   <h1>Nova AR-VR v1.0 🥽</h1>
-  <p>Camera passthrough and both eye views stay active. Enable 6DoF to add WebXR/ARCore position tracking without handing the camera to an immersive AR session. If the browser cannot provide real position tracking, Nova keeps the working fallback.</p>
+  <p>Enable 6DoF to start an ARCore/WebXR immersive AR session. The system supplies camera passthrough and real phone pose tracking; Nova renders its floating windows in two eye views. The regular camera + gyroscope mode is restored when you exit.</p>
   <div class="actions">
     <button class="primary" id="cameraBtn">Start camera</button>
     <button id="gyroBtn">Enable gyroscope</button>
@@ -234,6 +234,11 @@
     const smooth=Math.min(1,dt*12);
     smoothForward=blendDirection(smoothForward,targetForward,smooth);
     smoothUp=blendDirection(smoothUp,targetUp,smooth);
+    if(xrMode){
+      updateGaze(dt);
+      requestAnimationFrame(draw);
+      return;
+    }
     updateGaze(dt);
     renderers.forEach((r,i)=>{
       const {gl}=r,w=canvases[i].width,h=canvases[i].height;
@@ -326,29 +331,51 @@
     if(xrStarting||xrMode)return;
     xrStarting=true;
     let session=null;
-    let cameraPromise=stream?Promise.resolve(true):startCamera();
+    const gl=renderers[0]?.gl;
+    const oldStream=stream;
 
     try{
       if(!navigator.xr)throw Error('WebXR is unavailable in this browser.');
-      // Inline sessions let the webpage keep its own camera feed and stereo
-      // canvases while WebXR supplies a tracked local-space viewer pose.
-      // Request the session immediately from this button click.
-      const sessionPromise=navigator.xr.requestSession('inline',{
+      if(typeof XRWebGLLayer==='undefined')throw Error('XRWebGLLayer is unavailable.');
+      if(!gl)throw Error('WebGL2 renderer did not initialize.');
+
+      // Immersive AR is the WebXR mode that can activate ARCore world
+      // tracking. It owns the rear camera while active, so release getUserMedia
+      // first and let the AR compositor provide the passthrough background.
+      if(oldStream){
+        oldStream.getTracks().forEach(track=>track.stop());
+        stream=null;
+      }
+      videos.forEach(video=>{video.pause();video.srcObject=null;});
+
+      // Start the session request directly in the user's button gesture.
+      const sessionPromise=navigator.xr.requestSession('immersive-ar',{
         requiredFeatures:['local'],
         optionalFeatures:['local-floor']
       });
-
-      const cameraReady=await cameraPromise;
+      if(!gl.makeXRCompatible)throw Error('This browser cannot make WebGL XR-compatible.');
+      await gl.makeXRCompatible();
       session=await sessionPromise;
-      xrSession=session;
 
+      if(session.environmentBlendMode!=='alpha-blend'){
+        throw Error('The browser did not provide transparent AR camera passthrough (blend mode: '+session.environmentBlendMode+').');
+      }
+
+      const layer=new XRWebGLLayer(session,gl,{
+        alpha:true,antialias:true,depth:true,stencil:false
+      });
+      session.updateRenderState({baseLayer:layer});
       const referenceSpace=await session.requestReferenceSpace('local');
+
+      xrSession=session;
       xrMode=true;
       xrOrigin=null;
       xrViewMatrix=null;
       xrRecenterRequested=false;
       xrLastEmulatedPosition=null;
       gazeTarget=null;gazeElapsed=0;gazeFired=null;
+
+      setStatus('Immersive AR active · waiting for ARCore tracking…');
 
       session.addEventListener('end',()=>{
         if(xrSession===session){
@@ -357,19 +384,21 @@
           xrOrigin=null;
           xrViewMatrix=null;
           xrLastEmulatedPosition=null;
-          setStatus('6DoF tracking stopped · camera + stereo mode is still running.');
+          setStatus('6DoF session ended · restoring regular camera + gyroscope mode…');
+          startCamera();
         }
       },{once:true});
 
-      setStatus(cameraReady
-        ?'WebXR local tracking connected · waiting for the first tracked pose…'
-        :'WebXR tracking connected, but camera passthrough did not start.');
-
+      let previousTime=0;
       const onXRFrame=(time,frame)=>{
         if(xrSession!==session||!xrMode)return;
         session.requestAnimationFrame(onXRFrame);
+
         const pose=frame.getViewerPose(referenceSpace);
-        if(!pose)return;
+        if(!pose){
+          if(time>5000)setStatus('AR session is active but ARCore has not supplied a viewer pose yet. Move the phone gently and check AR services.');
+          return;
+        }
 
         if(!xrOrigin||xrRecenterRequested){
           xrOrigin=new Float32Array(pose.transform.matrix);
@@ -378,12 +407,47 @@
         }
         updateXRPose(pose);
 
+        const dt=Math.min(.05,(time-previousTime)/1000||.016);
+        previousTime=time;
+        updateGaze(dt);
+
         const emulated=pose.emulatedPosition===true;
         if(emulated!==xrLastEmulatedPosition){
           xrLastEmulatedPosition=emulated;
           setStatus(emulated
-            ?'WebXR connected, but position is emulated · this is rotation-only, not true 6DoF.'
-            :'6DoF active · camera feed and left/right stereo are preserved. Move the phone to move around the fixed windows.');
+            ?'AR session active, but position is emulated · true 6DoF is unavailable.'
+            :'6DoF active · ARCore is tracking position and rotation.');
+        }
+
+        // Render directly into the XR compositor's transparent framebuffer.
+        // A single phone AR view is split into two virtual eye views for the
+        // Cardboard headset; native stereo views are used when available.
+        gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);
+        gl.disable(gl.SCISSOR_TEST);
+        gl.disable(gl.DEPTH_TEST);
+        gl.colorMask(true,true,true,true);
+        gl.clearColor(0,0,0,0);
+        gl.clearDepth(1);
+        gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+
+        if(pose.views.length>=2){
+          for(const view of pose.views){
+            const viewport=layer.getViewport(view);
+            const viewFromApp=mat4Multiply(view.transform.inverse.matrix,xrOrigin);
+            drawMeshes(renderers[0],view.projectionMatrix,viewFromApp,viewport);
+          }
+        }else if(pose.views.length===1){
+          const view=pose.views[0];
+          const full=layer.getViewport(view);
+          const leftWidth=Math.floor(full.width/2);
+          const left={x:full.x,y:full.y,width:leftWidth,height:full.height};
+          const right={x:full.x+leftWidth,y:full.y,width:full.width-leftWidth,height:full.height};
+          const centerView=mat4Multiply(view.transform.inverse.matrix,xrOrigin);
+          const leftView=mat4Multiply(translationMatrix(.032,0,0),centerView);
+          const rightView=mat4Multiply(translationMatrix(-.032,0,0),centerView);
+          const fov=72*Math.PI/180;
+          drawMeshes(renderers[0],perspective(fov,left.width/left.height,.05,40),leftView,left);
+          drawMeshes(renderers[0],perspective(fov,right.width/right.height,.05,40),rightView,right);
         }
       };
 
@@ -392,15 +456,12 @@
       if(session){
         try{await session.end();}catch(_){}
       }
-      // startCamera() may still be resolving if WebXR is unavailable.
-      const cameraReady=await cameraPromise.catch(()=>false);
       if(xrSession===session)xrSession=null;
       xrMode=false;
       xrOrigin=null;
       xrViewMatrix=null;
-      setStatus('6DoF unavailable: '+(e?.message||e)+' · camera + gyroscope mode remains available.');
-      // Inline XR never owns the camera. Retry only if camera startup failed.
-      if(!cameraReady&&!stream)await startCamera();
+      setStatus('6DoF unavailable: '+(e?.message||e)+' · restoring regular camera mode.');
+      if(!stream)await startCamera();
     }finally{
       xrStarting=false;
     }
