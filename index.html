@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#050b13">
-<title>Nova AR-VR v0.5 — Spatial UI</title>
+<title>Nova AR-VR v0.7 — Spatial UI</title>
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#03070c;color:#eafaff;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
@@ -33,19 +33,20 @@
   <section class="eye"><video id="videoR" autoplay muted playsinline></video><canvas class="scene" id="glR"></canvas></section>
 </div>
 <div id="setup">
-  <h1>Nova AR-VR v0.5 🥽</h1>
-  <p>Real 3D spatial windows. The panels are geometry in a virtual room; the gyroscope rotates the viewpoint, so they move across your view naturally.</p>
+  <h1>Nova AR-VR v0.7 🥽</h1>
+  <p>Real 3D spatial windows. Gyroscope mode tracks rotation (including roll). The optional 6DoF AR mode uses WebXR/ARCore to track phone position too, when supported.</p>
   <div class="actions">
     <button class="primary" id="cameraBtn">Start camera</button>
     <button id="gyroBtn">Enable gyroscope</button>
+    <button class="primary" id="xrBtn">Try 6DoF AR tracking</button>
     <button id="recenterBtn">Recenter view</button>
     <button id="fullscreenBtn">Enter headset mode</button>
     <button id="closeBtn">Close setup</button>
   </div>
-  <div id="status">Start the camera, then enable motion. Use HTTPS and grant permissions.</div>
+  <div id="status">Start the camera, then enable motion. 6DoF is optional and requires HTTPS + WebXR/ARCore support.</div>
 </div>
 <button id="showSetup">SYSTEM MENU</button>
-<div id="hint">3D spatial panels · turn your head to look around · tap Control Center buttons</div>
+<div id="hint">3D spatial panels · rotate to look around · 6DoF movement needs WebXR/ARCore support</div>
 
 <script>
 (() => {
@@ -55,8 +56,10 @@
   const setStatus=s=>status.textContent=s;
   let stream=null,gyroEnabled=false,showPanels=true;
   let referenceOrientation=null;
-  let yaw=0,pitch=0,roll=0,syaw=0,spitch=0,sroll=0;
+  let targetForward=[0,0,-1], targetUp=[0,1,0];
+  let smoothForward=[0,0,-1], smoothUp=[0,1,0];
   let lastTick=0;
+  let xrSession=null, xrMode=false, xrOrigin=null;
   const renderers=[];
 
   const vs=`#version 300 es
@@ -79,20 +82,37 @@
     const f=1/Math.tan(fov/2),nf=1/(near-far);
     return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
   }
-  function viewMatrix(y,p,r){
-    const cp=Math.cos(p),sp=Math.sin(p),cy=Math.cos(y),sy=Math.sin(y);
-    const fx=sy*cp, fy=sp, fz=-cy*cp;
-    // right = normalize(forward x worldUp), up = right x forward
-    let rx=-fz, rz=fx;
-    const rl=Math.hypot(rx,rz)||1;rx/=rl;rz/=rl;
-    const ux=-rz*fy, uy=rz*fx-rx*fz, uz=rx*fy;
-    // Column-major view rotation (camera at origin, no roll).
+  function normalize3(v){
+    const n=Math.hypot(v[0],v[1],v[2])||1;
+    return [v[0]/n,v[1]/n,v[2]/n];
+  }
+  function cross3(a,b){
+    return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  }
+  function viewMatrix(forward,upHint){
+    const f=normalize3(forward);
+    const right=normalize3(cross3(f,upHint));
+    const up=normalize3(cross3(right,f));
+    // Column-major view rotation: right, up, and camera-back rows.
     return new Float32Array([
-      rx,ux,-fx,0,
-      0,uy,-fy,0,
-      rz,uz,-fz,0,
+      right[0],up[0],-f[0],0,
+      right[1],up[1],-f[1],0,
+      right[2],up[2],-f[2],0,
       0,0,0,1
     ]);
+  }
+  function mat4Multiply(a,b){
+    const out=new Float32Array(16);
+    for(let col=0;col<4;col++){
+      for(let row=0;row<4;row++){
+        out[col*4+row]=
+          a[0*4+row]*b[col*4+0]+
+          a[1*4+row]*b[col*4+1]+
+          a[2*4+row]*b[col*4+2]+
+          a[3*4+row]*b[col*4+3];
+      }
+    }
+    return out;
   }
   function makePanelTexture(title,lines,buttons){
     const c=document.createElement('canvas');c.width=640;c.height=420;
@@ -138,11 +158,11 @@
       const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,panel.texture);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,panel.texture);
       return {panel,buffer,texture};
     });
     gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.disable(gl.DEPTH_TEST);
-    return {gl,pos,uv,projection,view,alpha,meshes};
+    return {gl,program,pos,uv,projection,view,alpha,meshes};
   }
   try{canvases.forEach(c=>renderers.push(init(c)));}catch(e){setStatus('Graphics error: '+e.message);}
   function resize(){
@@ -152,24 +172,40 @@
       r.gl.viewport(0,0,w,h);
     });
   }
+  function drawMeshes(r,projectionMatrix,viewMatrixValue,viewport){
+    const gl=r.gl;
+    if(viewport)gl.viewport(viewport.x,viewport.y,viewport.width,viewport.height);
+    gl.useProgram(r.program);
+    gl.uniformMatrix4fv(r.projection,false,projectionMatrix);
+    gl.uniformMatrix4fv(r.view,false,viewMatrixValue);
+    gl.uniform1f(r.alpha,showPanels?1:0);
+    r.meshes.forEach(mesh=>{
+      gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer);
+      gl.enableVertexAttribArray(r.pos);gl.vertexAttribPointer(r.pos,3,gl.FLOAT,false,20,0);
+      gl.enableVertexAttribArray(r.uv);gl.vertexAttribPointer(r.uv,2,gl.FLOAT,false,20,12);
+      gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,mesh.texture);
+      gl.drawArrays(gl.TRIANGLES,0,6);
+    });
+  }
+  function blendDirection(current,target,t){
+    return normalize3([
+      current[0]+(target[0]-current[0])*t,
+      current[1]+(target[1]-current[1])*t,
+      current[2]+(target[2]-current[2])*t
+    ]);
+  }
   function draw(){
+    if(xrMode)return;
     resize();
     const now=performance.now(),dt=Math.min(.05,(now-lastTick)/1000||.016);lastTick=now;
-    syaw+=(yaw-syaw)*Math.min(1,dt*12);spitch+=(pitch-spitch)*Math.min(1,dt*12);sroll+=(roll-sroll)*Math.min(1,dt*12);
+    const smooth=Math.min(1,dt*12);
+    smoothForward=blendDirection(smoothForward,targetForward,smooth);
+    smoothUp=blendDirection(smoothUp,targetUp,smooth);
     renderers.forEach((r,i)=>{
       const {gl}=r,w=canvases[i].width,h=canvases[i].height;
+      gl.viewport(0,0,w,h);
       gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.useProgram(gl.getParameter(gl.CURRENT_PROGRAM));
-      gl.uniformMatrix4fv(r.projection,false,perspective(72*Math.PI/180,w/h,.08,40));
-      gl.uniformMatrix4fv(r.view,false,viewMatrix(syaw,spitch,sroll));
-      gl.uniform1f(r.alpha,showPanels?1:0);
-      r.meshes.forEach(mesh=>{
-        gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer);
-        gl.enableVertexAttribArray(r.pos);gl.vertexAttribPointer(r.pos,3,gl.FLOAT,false,20,0);
-        gl.enableVertexAttribArray(r.uv);gl.vertexAttribPointer(r.uv,2,gl.FLOAT,false,20,12);
-        gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,mesh.texture);
-        gl.drawArrays(gl.TRIANGLES,0,6);
-      });
+      drawMeshes(r,perspective(72*Math.PI/180,w/h,.08,40),viewMatrix(smoothForward,smoothUp),null);
     });
     requestAnimationFrame(draw);
   }
@@ -218,17 +254,11 @@
     if(!gyroEnabled||e.alpha==null||e.beta==null||e.gamma==null)return;
     const current=orientationQuaternion(e);
     if(!referenceOrientation){referenceOrientation=current;return;}
-    // Relative phone orientation, expressed from the recentered headset pose.
+    // Keep both forward and up vectors so rotating the headset around its
+    // viewing axis produces real camera roll instead of being discarded.
     const relative=qMul(qInverse(referenceOrientation),current);
-    // Use the rotated forward vector to derive look direction. This deliberately
-    // ignores device roll so tilting the headset sideways does not become camera roll.
-    const forward=qRotate(relative,[0,0,-1]);
-    const fx=forward[0],fy=forward[1],fz=forward[2];
-    yaw=Math.atan2(fx,-fz);
-    pitch=Math.asin(Math.max(-1,Math.min(1,fy)));
-    yaw=Math.max(-Math.PI*.48,Math.min(Math.PI*.48,yaw));
-    pitch=Math.max(-Math.PI*.44,Math.min(Math.PI*.44,pitch));
-    roll=0;
+    targetForward=normalize3(qRotate(relative,[0,0,-1]));
+    targetUp=normalize3(qRotate(relative,[0,1,0]));
   }
   window.addEventListener('deviceorientation',onOrientation,true);
   async function enableGyro(){
@@ -237,11 +267,83 @@
       if(typeof DeviceOrientationEvent.requestPermission==='function'){
         const result=await DeviceOrientationEvent.requestPermission();if(result!=='granted')throw Error('Motion permission denied.');
       }
-      gyroEnabled=true;referenceOrientation=null;setStatus('Gyroscope active · rotate your head to look around the fixed 3D room.');
+      gyroEnabled=true;referenceOrientation=null;
+      targetForward=[0,0,-1];targetUp=[0,1,0];
+      setStatus('Gyroscope active · yaw, pitch, and roll are tracked.');
     }catch(e){setStatus('Gyroscope error: '+e.message);}
   }
-  function recenter(){referenceOrientation=null;yaw=pitch=roll=0;syaw=spitch=sroll=0;setStatus('View recentered. Hold your preferred forward direction for a moment.');}
+  function recenter(){
+    referenceOrientation=null;
+    targetForward=[0,0,-1];targetUp=[0,1,0];
+    smoothForward=[0,0,-1];smoothUp=[0,1,0];
+    setStatus('View recentered. Hold your preferred forward direction for a moment.');
+  }
   async function fullscreen(){try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();else await document.exitFullscreen();}catch(e){setStatus('Fullscreen error: '+e.message);}}
+  async function startSixDof(){
+    let session=null;
+    try{
+      if(!navigator.xr)throw Error('WebXR is unavailable in this browser. Rotation mode will still work.');
+      const supported=await navigator.xr.isSessionSupported('immersive-ar');
+      if(!supported)throw Error('This phone/browser does not expose immersive AR tracking. 6DoF needs WebXR with ARCore support.');
+      const gl=renderers[0]?.gl;
+      if(!gl)throw Error('The WebGL renderer did not initialize.');
+      if(!gl.makeXRCompatible)throw Error('This browser cannot make its WebGL context XR-compatible.');
+      await gl.makeXRCompatible();
+
+      // Release the manual camera stream so ARCore can own the camera.
+      if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+      videos.forEach(v=>{v.pause();v.srcObject=null;});
+
+      session=await navigator.xr.requestSession('immersive-ar',{
+        requiredFeatures:['local'],
+        optionalFeatures:['local-floor']
+      });
+      xrSession=session;
+      const layer=new XRWebGLLayer(session,gl,{alpha:true,antialias:true});
+      session.updateRenderState({baseLayer:layer});
+      const referenceSpace=await session.requestReferenceSpace('local');
+      xrMode=true;xrOrigin=null;
+      setStatus('6DoF AR tracking active · move the phone to move through the virtual room.');
+
+      session.addEventListener('end',()=>{
+        if(xrSession===session){
+          xrSession=null;xrMode=false;xrOrigin=null;
+          setStatus('6DoF session ended · restarting camera passthrough.');
+          requestAnimationFrame(draw);
+          startCamera();
+        }
+      },{once:true});
+
+      const onXRFrame=(time,frame)=>{
+        if(xrSession!==session)return;
+        session.requestAnimationFrame(onXRFrame);
+        const pose=frame.getViewerPose(referenceSpace);
+        if(!pose)return;
+        if(!xrOrigin)xrOrigin=new Float32Array(pose.transform.matrix);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);
+        gl.clearColor(0,0,0,0);
+        gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+        for(const view of pose.views){
+          const viewport=layer.getViewport(view);
+          // Anchor the virtual room at the viewer's starting pose. The changing
+          // XR view matrix then includes both rotation and physical translation.
+          const viewFromReference=view.transform.inverse.matrix;
+          const viewFromApp=mat4Multiply(viewFromReference,xrOrigin);
+          drawMeshes(renderers[0],view.projectionMatrix,viewFromApp,viewport);
+        }
+      };
+      session.requestAnimationFrame(onXRFrame);
+    }catch(e){
+      if(session){
+        try{await session.end();}catch(_){}
+      }
+      xrSession=null;xrMode=false;xrOrigin=null;
+      setStatus('6DoF unavailable: '+e.message);
+      requestAnimationFrame(draw);
+      if(!stream)startCamera();
+    }
+  }
   function togglePanels(){showPanels=!showPanels;setStatus(showPanels?'3D windows visible.':'3D windows hidden.');}
   const actions={
     'START CAMERA':startCamera,'ENABLE GYRO':enableGyro,'RECENTER VIEW':recenter,
@@ -251,13 +353,10 @@
   // Project world-space button centers to screen coordinates for touch selection.
   function project(point,canvas){
     const [x,y,z]=point;
-    const cp=Math.cos(spitch),sp=Math.sin(spitch),cy=Math.cos(syaw),sy=Math.sin(syaw);
-    const fx=sy*cp,fy=sp,fz=-cy*cp;
-    let rx=-fz,rz=fx;const rl=Math.hypot(rx,rz)||1;rx/=rl;rz/=rl;
-    const ux=-rz*fy,uy=rz*fx-rx*fz,uz=rx*fy;
-    const vx=rx*x+0*y+rz*z;
-    const vy=ux*x+uy*y+uz*z;
-    const vz=-(fx*x+fy*y+fz*z);
+    const vm=viewMatrix(smoothForward,smoothUp);
+    const vx=vm[0]*x+vm[4]*y+vm[8]*z;
+    const vy=vm[1]*x+vm[5]*y+vm[9]*z;
+    const vz=vm[2]*x+vm[6]*y+vm[10]*z;
     if(vz<=.08)return null;
     const aspect=canvas.width/canvas.height,f=1/Math.tan(72*Math.PI/360);
     const nx=(vx*f/aspect)/vz,ny=(vy*f)/vz;
@@ -282,6 +381,7 @@
   canvases.forEach(c=>c.addEventListener('pointerup',handleTap));
   document.getElementById('cameraBtn').onclick=startCamera;
   document.getElementById('gyroBtn').onclick=enableGyro;
+  document.getElementById('xrBtn').onclick=startSixDof;
   document.getElementById('recenterBtn').onclick=recenter;
   document.getElementById('fullscreenBtn').onclick=fullscreen;
   document.getElementById('closeBtn').onclick=()=>document.getElementById('setup').classList.add('hidden');
