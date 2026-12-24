@@ -43,8 +43,8 @@
     <button id="start">Start AR</button>
     <div id="bottom">
       <div class="panel" id="scaleBox">
-        <label for="scale"><span>Course size</span><strong id="scaleValue">1.0×</strong></label>
-        <input id="scale" type="range" min="0.15" max="4" step="0.05" value="1" />
+        <label for="scale"><span>Course size</span><strong id="scaleValue">0.5×</strong></label>
+        <input id="scale" type="range" min="0.15" max="4" step="0.05" value="0.5" />
         <div class="small">Miniature ← → oversized</div>
       </div>
       <button id="place" disabled>Place course</button>
@@ -123,7 +123,7 @@
       }
 
       const hole = new THREE.Mesh(
-        new THREE.CircleGeometry(0.13, 32),
+        new THREE.CircleGeometry(0.054, 32),
         new THREE.MeshBasicMaterial({ color: 0x101713 })
       );
       hole.rotation.x = -Math.PI / 2;
@@ -131,10 +131,10 @@
       group.add(hole);
 
       const ball = new THREE.Mesh(
-        new THREE.SphereGeometry(0.085, 24, 16),
+        new THREE.SphereGeometry(0.02135, 24, 16),
         new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.02 })
       );
-      ball.position.set(0, 0.12, 1.15);
+      ball.position.set(0, 0.057, 1.15);
       group.add(ball);
 
       const flagPole = new THREE.Mesh(
