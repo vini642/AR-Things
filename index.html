@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#050b13">
-<title>Nova AR-VR v1.1 — Camera diagnostics</title>
+<title>Nova AR-VR v1.2 — Tracking and passthrough fix</title>
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#03070c;color:#eafaff;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
@@ -38,8 +38,8 @@
   <section class="eye"><video id="videoR" autoplay muted playsinline></video><canvas class="scene" id="glR"></canvas><div class="reticle"></div></section>
 </div>
 <div id="setup">
-  <h1>Nova AR-VR v1.1 🥽</h1>
-  <p>One button starts headset mode with AR camera passthrough, positional tracking and a left/right stereo view. On phones that provide only one AR view, Nova generates the two eye views itself. This requires WebXR AR tracking support.</p>
+  <h1>Nova AR-VR v1.2 🥽</h1>
+  <p>One button starts headset mode with AR camera passthrough, positional tracking and a left/right stereo view. If WebXR cannot provide camera passthrough, Nova switches to the visible camera + gyroscope mode. On phones that provide only one AR view, Nova generates the two eye views itself. This requires WebXR AR tracking support.</p>
   <div class="actions">
     <button class="primary" id="startModeBtn">Start headset mode</button>
     <button id="recenterBtn">Recenter view</button>
@@ -288,13 +288,22 @@
         stream=await navigator.mediaDevices.getUserMedia(attempts[i]);
         videos.forEach(v=>{
           v.srcObject=stream;
-          const playResult=v.play();
-          if(playResult&&typeof playResult.catch==='function')playResult.catch(()=>{});
+          v.muted=true;
+          v.autoplay=true;
+          v.playsInline=true;
         });
-        setStatus('Camera active · duplicated passthrough feed.');
+        const playResults=await Promise.all(videos.map(v=>v.play().then(()=>true).catch(()=>false)));
+        if(!playResults.some(Boolean)){
+          throw Error('Camera stream opened, but the browser refused to play the video. Tap Start headset mode again and allow playback.');
+        }
+        const track=stream.getVideoTracks()[0];
+        const settings=track?.getSettings?.()||{};
+        setStatus('Camera active · '+(settings.width||'?')+'×'+(settings.height||'?')+' · duplicated passthrough feed.');
         return true;
       }catch(e){
         lastError=e;
+        if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+        videos.forEach(v=>{v.pause();v.srcObject=null;});
         // A denied permission or unavailable camera won't improve by changing
         // resolution, so stop retrying and show the actual browser error.
         if(e?.name==='NotAllowedError'||e?.name==='SecurityError'||
@@ -343,7 +352,7 @@
     if(!referenceOrientation){referenceOrientation=current;return;}
     // Keep both forward and up vectors so rotating the headset around its
     // viewing axis produces real camera roll instead of being discarded.
-    const relative=qMul(qInverse(referenceOrientation),current);
+    const relative=qMul(qInverse(current),referenceOrientation);
     targetForward=normalize3(qRotate(relative,[0,0,-1]));
     targetUp=normalize3(qRotate(relative,[0,1,0]));
   }
@@ -372,6 +381,12 @@
   }
   async function fullscreen(){try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();else await document.exitFullscreen();}catch(e){setStatus('Fullscreen error: '+e.message);}}
   async function setupXRSession(session){
+    // immersive-ar only supplies real optical camera passthrough when the
+    // compositor reports alpha blending. An opaque session would hide the
+    // room, so reject it and use the visible getUserMedia fallback instead.
+    if(session.environmentBlendMode!=='alpha-blend'){
+      throw Error('This browser started AR without camera passthrough (blend mode: '+session.environmentBlendMode+').');
+    }
     const gl=renderers[0]?.gl;
     if(!gl)throw Error('WebGL2 renderer did not initialize.');
     if(!gl.makeXRCompatible)throw Error('This browser cannot create an XR-compatible WebGL context.');
@@ -417,6 +432,7 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER,baseLayer.framebuffer);
       gl.disable(gl.SCISSOR_TEST);
       gl.disable(gl.DEPTH_TEST);
+      gl.colorMask(true,true,true,true);
       gl.clearColor(0,0,0,0);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
 
