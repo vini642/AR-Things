@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <title>AR Golf — M1</title>
+  <title>AR Golf — M2</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; }
     * { box-sizing: border-box; }
@@ -25,6 +25,10 @@
     #reticle:after { content:''; position:absolute; left:50%; top:50%; width:5px; height:5px; background:#b8f36b; border-radius:50%; transform:translate(-50%,-50%); }
     #start { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); min-width:190px; font-size:16px; }
     #place { min-width:120px; }
+    #powerHud { position:absolute; left:50%; bottom:22%; transform:translateX(-50%); width:min(72vw,300px); display:none; text-align:center; }
+    #powerHud .powerTrack { height:10px; background:#ffffff35; border-radius:99px; overflow:hidden; margin-top:8px; }
+    #powerFill { height:100%; width:0%; background:#b8f36b; border-radius:99px; }
+    #gameHud { position:absolute; top:82px; right:14px; display:none; text-align:right; }
     .small { font-size:11px; color:#c4d2c9; }
   </style>
   <script type="importmap">
@@ -40,6 +44,8 @@
     </div>
     <div id="hint">Start AR, then slowly move your phone to scan a surface.</div>
     <div id="reticle"></div>
+    <div class="panel" id="gameHud"><strong id="strokes">Strokes: 0</strong><div class="small" id="gameMessage">Hold anywhere to shoot</div></div>
+    <div class="panel" id="powerHud"><strong id="powerLabel">Shot power 0%</strong><div class="powerTrack"><div id="powerFill"></div></div></div>
     <button id="start">Start AR</button>
     <div id="bottom">
       <div class="panel" id="scaleBox">
@@ -96,7 +102,16 @@
     const scaleValue = document.querySelector('#scaleValue');
 
     let renderer, scene, camera, session, hitTestSource, viewerSpace;
-    let reticle, course, hasHit = false, placed = false;
+    let reticle, course, ball, hasHit = false, placed = false;
+    const ballRadius = 0.02135;
+    const ballState = { velocity: new THREE.Vector3(), charging: false, chargeStart: 0, strokes: 0, holed: false };
+    const powerHud = document.querySelector('#powerHud');
+    const powerFill = document.querySelector('#powerFill');
+    const powerLabel = document.querySelector('#powerLabel');
+    const gameHud = document.querySelector('#gameHud');
+    const strokesLabel = document.querySelector('#strokes');
+    const gameMessage = document.querySelector('#gameMessage');
+    let lastFrameTime = 0;
 
     function setStatus(message) { statusText.textContent = message; }
 
@@ -134,8 +149,9 @@
         new THREE.SphereGeometry(0.02135, 24, 16),
         new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0.02 })
       );
-      ball.position.set(0, 0.057, 1.15);
+      ball.position.set(0, 0.035 + ballRadius, 1.15);
       group.add(ball);
+      window.__arGolfBall = ball;
 
       const flagPole = new THREE.Mesh(
         new THREE.CylinderGeometry(0.012, 0.012, 0.65, 8),
@@ -160,6 +176,110 @@
       if (course) course.scale.setScalar(value);
     }
     scaleInput.addEventListener('input', updateScale);
+
+    function resetBall() {
+      if (!ball) return;
+      ball.position.set(0, 0.035 + ballRadius, 1.15);
+      ballState.velocity.set(0, 0, 0);
+      ballState.holed = false;
+      ballState.charging = false;
+      powerHud.style.display = 'none';
+      gameMessage.textContent = 'Hold anywhere to shoot';
+    }
+
+    function updateBall(dt) {
+      if (!ball || !course || ballState.holed || dt <= 0) return;
+      // Project real-world gravity into the course's local coordinate system.
+      const gravityWorld = new THREE.Vector3(0, -9.81, 0);
+      const gravityLocal = gravityWorld.applyQuaternion(course.quaternion.clone().invert());
+      ballState.velocity.x += gravityLocal.x * dt;
+      ballState.velocity.z += gravityLocal.z * dt;
+      ballState.velocity.y += gravityLocal.y * dt;
+
+      ball.position.addScaledVector(ballState.velocity, dt);
+      const floorY = 0.035 + ballRadius;
+      if (ball.position.y < floorY) {
+        ball.position.y = floorY;
+        if (ballState.velocity.y < -0.15) ballState.velocity.y *= -0.22;
+        else ballState.velocity.y = 0;
+      }
+
+      // Rolling resistance and a little extra drag while moving slowly.
+      const planarSpeed = Math.hypot(ballState.velocity.x, ballState.velocity.z);
+      if (planarSpeed > 0) {
+        const decel = 0.42 * dt;
+        const nextSpeed = Math.max(0, planarSpeed - decel);
+        const factor = nextSpeed / planarSpeed;
+        ballState.velocity.x *= factor;
+        ballState.velocity.z *= factor;
+        if (nextSpeed < 0.025) {
+          ballState.velocity.x = 0;
+          ballState.velocity.z = 0;
+        }
+      }
+
+      // Inner edges of the raised course walls.
+      const minX = -0.885 + ballRadius, maxX = 0.885 - ballRadius;
+      const minZ = -1.815 + ballRadius, maxZ = 1.815 - ballRadius;
+      if (ball.position.x < minX) { ball.position.x = minX; ballState.velocity.x = Math.abs(ballState.velocity.x) * 0.62; }
+      if (ball.position.x > maxX) { ball.position.x = maxX; ballState.velocity.x = -Math.abs(ballState.velocity.x) * 0.62; }
+      if (ball.position.z < minZ) { ball.position.z = minZ; ballState.velocity.z = Math.abs(ballState.velocity.z) * 0.62; }
+      if (ball.position.z > maxZ) { ball.position.z = maxZ; ballState.velocity.z = -Math.abs(ballState.velocity.z) * 0.62; }
+
+      // Cup: the ball drops when it reaches the hole slowly enough.
+      const dx = ball.position.x - 0.48;
+      const dz = ball.position.z + 1.25;
+      if (Math.hypot(dx, dz) < 0.054 - ballRadius * 0.35 && planarSpeed < 0.85) {
+        ballState.holed = true;
+        ballState.velocity.set(0, 0, 0);
+        ball.position.set(0.48, 0.018, -1.25);
+        gameMessage.textContent = '🎉 In the hole! Tap to play again';
+        setStatus('Ball holed!');
+      }
+    }
+
+    function startCharge(event) {
+      if (!placed || !session || ballState.holed || ballState.charging) return;
+      const target = event.target;
+      if (target.closest('button, input, label')) return;
+      ballState.charging = true;
+      ballState.chargeStart = performance.now();
+      powerHud.style.display = 'block';
+      event.preventDefault();
+    }
+
+    function releaseShot() {
+      if (!ballState.charging || !ball || !course) return;
+      const heldSeconds = Math.min(2.0, (performance.now() - ballState.chargeStart) / 1000);
+      const power = Math.max(0.08, heldSeconds / 2.0);
+      ballState.charging = false;
+      powerHud.style.display = 'none';
+
+      // Use the current XR camera facing direction, flattened onto the course.
+      const xrCamera = renderer.xr.getCamera(camera);
+      const worldForward = new THREE.Vector3();
+      xrCamera.getWorldDirection(worldForward);
+      const localForward = worldForward.applyQuaternion(course.quaternion.clone().invert());
+      localForward.y = 0;
+      if (localForward.lengthSq() < 0.0001) {
+        gameMessage.textContent = 'Tilt your phone slightly toward the course to aim';
+        return;
+      }
+      localForward.normalize();
+      const shotSpeed = 0.45 + power * 3.2;
+      ballState.velocity.set(localForward.x * shotSpeed, 0.35 + power * 0.55, localForward.z * shotSpeed);
+      ballState.strokes += 1;
+      strokesLabel.textContent = `Strokes: ${ballState.strokes}`;
+      gameMessage.textContent = `Shot ${ballState.strokes} · ${Math.round(power * 100)}% power`;
+      setStatus('Ball in motion');
+    }
+
+    function updateChargeHud() {
+      if (!ballState.charging) return;
+      const power = Math.min(1, (performance.now() - ballState.chargeStart) / 2000);
+      powerFill.style.width = `${power * 100}%`;
+      powerLabel.textContent = `Shot power ${Math.round(power * 100)}%`;
+    }
 
     function initThree() {
       scene = new THREE.Scene();
@@ -187,6 +307,8 @@
       scene.add(reticle);
 
       renderer.setAnimationLoop((time, frame) => {
+        const dt = lastFrameTime ? Math.min((time - lastFrameTime) / 1000, 0.05) : 0;
+        lastFrameTime = time;
         if (frame && session && hitTestSource) {
           const referenceSpace = renderer.xr.getReferenceSpace();
           const results = frame.getHitTestResults(hitTestSource);
@@ -211,6 +333,8 @@
             }
           }
         }
+        updateChargeHud();
+        if (placed) updateBall(dt);
         renderer.render(scene, camera);
       });
     }
@@ -243,10 +367,15 @@
       course.position.y += 0.02;
       scene.add(course);
       placed = true;
+      ball = course.children.find(child => child.isMesh && child.geometry.type === 'SphereGeometry') || window.__arGolfBall;
+      ballState.strokes = 0;
+      strokesLabel.textContent = 'Strokes: 0';
+      gameHud.style.display = 'block';
+      resetBall();
       updateScale();
       hint.style.display = 'none';
       placeButton.textContent = 'Move course';
-      setStatus('Course placed — adjust size');
+      setStatus('Course placed — hold to shoot');
     }
 
     function onSessionEnd() {
@@ -254,6 +383,8 @@
       hitTestSource = null;
       hasHit = false;
       placed = false;
+      ball = null;
+      gameHud.style.display = 'none';
       if (course) { scene.remove(course); course = null; }
       reticle.visible = false;
       startButton.hidden = false;
@@ -267,6 +398,18 @@
 
     // AR is started by the early, dependency-safe click handler above.
     placeButton.addEventListener('click', placeCourse);
+    document.addEventListener('pointerdown', startCharge, { passive: false });
+    document.addEventListener('pointerup', releaseShot);
+    document.addEventListener('pointercancel', releaseShot);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) releaseShot(); });
+    document.addEventListener('click', (event) => {
+      if (ballState.holed && !event.target.closest('button, input')) {
+        ballState.strokes = 0;
+        strokesLabel.textContent = 'Strokes: 0';
+        resetBall();
+        setStatus('Ready for another round');
+      }
+    });
     exitButton.addEventListener('click', () => session?.end());
     addEventListener('resize', () => {
       if (renderer) renderer.setSize(innerWidth, innerHeight);
