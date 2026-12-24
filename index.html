@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#050b13">
-<title>Nova AR-VR v0.8 — Spatial UI</title>
+<title>Nova AR-VR v0.9 — Spatial UI</title>
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#03070c;color:#eafaff;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
@@ -33,8 +33,8 @@
   <section class="eye"><video id="videoR" autoplay muted playsinline></video><canvas class="scene" id="glR"></canvas><div class="reticle"></div></section>
 </div>
 <div id="setup">
-  <h1>Nova AR-VR v0.8 🥽</h1>
-  <p>Smaller 3D floating windows. With the gyroscope enabled, look at a Control Center button for 1.2 seconds to select it, or tap the button. The optional 6DoF mode needs WebXR/ARCore support.</p>
+  <h1>Nova AR-VR v0.9 🥽</h1>
+  <p>Compact 3D floating windows placed about 1.4–1.8m away. With the gyroscope enabled, look at a Control Center button for 1.2 seconds to select it, or tap the button. The optional 6DoF mode needs WebXR/ARCore support.</p>
   <div class="actions">
     <button class="primary" id="cameraBtn">Start camera</button>
     <button id="gyroBtn">Enable gyroscope</button>
@@ -46,7 +46,7 @@
   <div id="status">Start the camera, then enable motion. 6DoF is optional and requires HTTPS + WebXR/ARCore support.</div>
 </div>
 <button id="showSetup">SYSTEM MENU</button>
-<div id="hint">Smaller floating windows · look at a button for 1.2s or tap it · 6DoF needs WebXR/ARCore</div>
+<div id="hint">Compact nearby windows · look at a button for 1.2s or tap it · 6DoF needs WebXR/ARCore</div>
 
 <script>
 (() => {
@@ -54,7 +54,7 @@
   const canvases=[document.getElementById('glL'),document.getElementById('glR')];
   const status=document.getElementById('status');
   const hint=document.getElementById('hint');
-  const defaultHint='Smaller floating windows · look at a button for 1.2s or tap it · 6DoF needs WebXR/ARCore';
+  const defaultHint='Compact nearby windows · look at a button for 1.2s or tap it · 6DoF needs WebXR/ARCore';
   const setStatus=s=>status.textContent=s;
   let stream=null,gyroEnabled=false,showPanels=true;
   let referenceOrientation=null;
@@ -139,9 +139,9 @@
     return c;
   }
   const panels=[
-    {id:'status',pos:[-.88,.7,-3.4],size:[.68,.43],texture:makePanelTexture('NOVA / ROOM STATUS',['PASSTHROUGH CAMERA','GYROSCOPE · 3DOF','WORLD-SPACE UI'])},
-    {id:'control',pos:[0,0,-2.8],size:[.98,.65],texture:makePanelTexture('CONTROL CENTER',['Tap a button to operate the headset','Panels are real 3D planes in the scene'],['START CAMERA','ENABLE GYRO','RECENTER VIEW','TOGGLE SIDE PANELS','FULLSCREEN'])},
-    {id:'media',pos:[.95,-.62,-3.6],size:[.72,.43],texture:makePanelTexture('MEDIA SPACE',['Virtual display surface','Media app support: future build'])}
+    {id:'status',pos:[-.42,.34,-1.65],size:[.33,.21],texture:makePanelTexture('NOVA / ROOM STATUS',['PASSTHROUGH CAMERA','GYROSCOPE · 3DOF','WORLD-SPACE UI'])},
+    {id:'control',pos:[0,0,-1.4],size:[.49,.325],texture:makePanelTexture('CONTROL CENTER',['Tap a button to operate the headset','Panels are real 3D planes in the scene'],['START CAMERA','ENABLE GYRO','RECENTER VIEW','TOGGLE SIDE PANELS','FULLSCREEN'])},
+    {id:'media',pos:[.46,-.30,-1.8],size:[.36,.215],texture:makePanelTexture('MEDIA SPACE',['Virtual display surface','Media app support: future build'])}
   ];
 
   function init(canvas){
