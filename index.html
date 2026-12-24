@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <title>AR Golf — M3</title>
+  <title>AR Golf — M4 Track Builder</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; }
     * { box-sizing: border-box; }
@@ -31,6 +31,13 @@
     #powerFill { height:100%; width:0%; background:#b8f36b; border-radius:99px; }
     #gameHud { position:absolute; top:82px; right:14px; display:none; text-align:right; }
     .small { font-size:11px; color:#c4d2c9; }
+    #editorToggle { min-width:118px; }
+    #editorPanel { position:absolute; left:14px; bottom:170px; width:min(290px, calc(100vw - 28px)); display:none; pointer-events:auto; }
+    #editorPanel select { width:100%; margin:8px 0; padding:10px; border-radius:10px; color:white; background:#26372c; border:1px solid #ffffff30; font:500 14px system-ui; }
+    .editorActions { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+    .editorActions button { padding:10px 8px; }
+    #editorHelp { margin-top:8px; line-height:1.35; }
+    #editorToggle:disabled { opacity:.45; }
   </style>
   <script type="importmap">
     {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}
@@ -46,11 +53,31 @@
     <div id="hint">Start AR, then slowly move your phone to scan a surface.</div>
     <div id="reticle"></div>
     <div class="panel" id="gameHud"><strong id="strokes">Strokes: 0</strong><div class="small" id="gameMessage">Hold anywhere to shoot</div></div>
+    <div class="panel" id="editorPanel">
+      <strong>🛠 Track Editor</strong>
+      <div class="small">Choose a piece, then tap an empty spot on your course.</div>
+      <select id="pieceType" aria-label="Track piece">
+        <option value="straight">Straight track</option>
+        <option value="curve">Curved rail</option>
+        <option value="ramp">Ramp</option>
+        <option value="bridge">Bridge</option>
+        <option value="wall">Obstacle wall</option>
+        <option value="bumper">Bumper</option>
+      </select>
+      <div class="editorActions">
+        <button id="armPiece">＋ Place piece</button>
+        <button id="rotatePiece" class="secondary">↻ Rotate</button>
+        <button id="undoPiece" class="secondary" disabled>↶ Undo</button>
+        <button id="redoPiece" class="secondary" disabled>↷ Redo</button>
+      </div>
+      <div id="editorHelp" class="small">Pieces snap to a 25 cm grid. Tap Place piece to start.</div>
+    </div>
     <div id="aimHud">Aim by pointing your phone</div>
     <div class="panel" id="powerHud"><strong id="powerLabel">Shot power 0%</strong><div class="powerTrack"><div id="powerFill"></div></div></div>
     <button id="start">Start AR</button>
     <div id="bottom">
       <div class="panel" id="scaleBox">
+        <button id="editorToggle" class="secondary" disabled style="width:100%;margin-bottom:9px">🛠 Track Editor</button>
         <label for="scale"><span>Course size</span><strong id="scaleValue">0.5×</strong></label>
         <input id="scale" type="range" min="0.15" max="4" step="0.05" value="0.5" />
         <div class="small">Miniature ← → oversized</div>
@@ -102,6 +129,16 @@
     const reticleUI = document.querySelector('#reticle');
     const scaleInput = document.querySelector('#scale');
     const scaleValue = document.querySelector('#scaleValue');
+    const editorToggle = document.querySelector('#editorToggle');
+    const editorPanel = document.querySelector('#editorPanel');
+    const pieceType = document.querySelector('#pieceType');
+    const armPieceButton = document.querySelector('#armPiece');
+    const rotatePieceButton = document.querySelector('#rotatePiece');
+    const undoPieceButton = document.querySelector('#undoPiece');
+    const redoPieceButton = document.querySelector('#redoPiece');
+    const editorHelp = document.querySelector('#editorHelp');
+    let editorOpen = false, editorArmed = false, pieceRotation = 0;
+    const placedPieces = [], redoPieces = [], obstacleColliders = [];
 
     let renderer, scene, camera, session, hitTestSource, viewerSpace;
     let reticle, course, ball, hasHit = false, placed = false;
@@ -131,7 +168,6 @@
       );
       green.position.y = 0.018;
       group.add(green);
-
       const edgeMaterial = new THREE.MeshStandardMaterial({ color: 0xe6dfc5, roughness: 0.8 });
       for (const x of [-0.92, 0.92]) {
         const wall = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.12, 3.7), edgeMaterial);
@@ -195,6 +231,143 @@
       return group;
     }
 
+    function refreshEditorButtons() {
+      undoPieceButton.disabled = placedPieces.length === 0;
+      redoPieceButton.disabled = redoPieces.length === 0;
+      armPieceButton.textContent = editorArmed ? 'Cancel placement' : '＋ Place piece';
+    }
+
+    function toggleEditor(force) {
+      editorOpen = typeof force === 'boolean' ? force : !editorOpen;
+      editorPanel.style.display = editorOpen ? 'block' : 'none';
+      editorToggle.textContent = editorOpen ? '✕ Close editor' : '🛠 Track Editor';
+      if (!editorOpen) {
+        editorArmed = false;
+        refreshEditorButtons();
+      }
+    }
+
+    function makePiece(type, x, z, rotation) {
+      const root = new THREE.Group();
+      root.position.set(x, 0.04, z);
+      root.rotation.y = rotation;
+      const turf = new THREE.MeshStandardMaterial({ color: 0x69b85b, roughness: 0.9 });
+      const trim = new THREE.MeshStandardMaterial({ color: 0xd9d0ad, roughness: 0.8 });
+      const dark = new THREE.MeshStandardMaterial({ color: 0x355d36, roughness: 0.9 });
+      let collider = null;
+      if (type === 'straight') {
+        const tile = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.025, 0.78), turf);
+        tile.position.y = 0.015; root.add(tile);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.004, 0.68), trim);
+        stripe.position.set(0, 0.03, 0); root.add(stripe);
+      } else if (type === 'curve') {
+        const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-0.38, 0.025, 0.25), new THREE.Vector3(0, 0.025, -0.38), new THREE.Vector3(0.38, 0.025, 0.25));
+        const rail = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.035, 8, false), trim);
+        root.add(rail);
+        const inner = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.018, 8, false), turf);
+        root.add(inner);
+      } else if (type === 'ramp') {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+          -0.32,0,0.38, 0.32,0,0.38, -0.32,0,-0.38,
+          0.32,0,0.38, 0.32,0,-0.38, -0.32,0,-0.38,
+          -0.32,0,-0.38, 0.32,0,-0.38, 0.32,0.22,-0.38,
+          -0.32,0,-0.38, 0.32,0.22,-0.38, -0.32,0.22,-0.38
+        ], 3));
+        geometry.computeVertexNormals();
+        root.add(new THREE.Mesh(geometry, turf));
+        const side = new THREE.Mesh(new THREE.BoxGeometry(0.66,0.025,0.76), dark); side.position.set(0,0.008,0); root.add(side);
+      } else if (type === 'bridge') {
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(0.52,0.045,0.9), trim);
+        deck.position.y = 0.24; root.add(deck);
+        for (const x0 of [-0.2,0.2]) for (const z0 of [-0.34,0.34]) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.045,0.24,0.045), dark);
+          post.position.set(x0,0.12,z0); root.add(post);
+        }
+        const top = new THREE.Mesh(new THREE.BoxGeometry(0.46,0.012,0.84), turf);
+        top.position.y = 0.27; root.add(top);
+      } else if (type === 'wall') {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(0.72,0.16,0.09), trim);
+        wall.position.y = 0.08; root.add(wall);
+        collider = { kind:'box', x, z, halfX:0.36, halfZ:0.045, rotation };
+      } else if (type === 'bumper') {
+        const bumper = new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.13,0.13,20), new THREE.MeshStandardMaterial({color:0xe7a83d, roughness:0.45}));
+        bumper.position.y = 0.105; root.add(bumper);
+        collider = { kind:'circle', x, z, radius:0.13 };
+      }
+      root.userData.editorPiece = true;
+      root.userData.pieceType = type;
+      root.userData.collider = collider;
+      return root;
+    }
+
+    function addPieceAt(x, z) {
+      if (!course) return;
+      const snappedX = Math.round(x / 0.25) * 0.25;
+      const snappedZ = Math.round(z / 0.25) * 0.25;
+      if (Math.abs(snappedX) > 0.62 || Math.abs(snappedZ) > 1.35) {
+        editorHelp.textContent = 'That spot is too close to the course edge. Try inside the green.';
+        return;
+      }
+      const piece = makePiece(pieceType.value, snappedX, snappedZ, pieceRotation);
+      course.add(piece);
+      placedPieces.push(piece);
+      redoPieces.length = 0;
+      if (piece.userData.collider) obstacleColliders.push(piece.userData.collider);
+      editorArmed = false;
+      refreshEditorButtons();
+      editorHelp.textContent = `${pieceType.options[pieceType.selectedIndex].text} added. Choose another piece or keep playing.`;
+    }
+
+    function removePiece(piece, destination) {
+      if (!piece) return;
+      course.remove(piece);
+      const collider = piece.userData.collider;
+      if (collider) {
+        const index = obstacleColliders.indexOf(collider);
+        if (index >= 0) obstacleColliders.splice(index, 1);
+      }
+      destination.push(piece);
+    }
+
+    function undoPiece() {
+      const piece = placedPieces.pop();
+      if (!piece) return;
+      removePiece(piece, redoPieces);
+      refreshEditorButtons();
+      editorHelp.textContent = 'Last piece removed. You can redo it.';
+    }
+
+    function redoPiece() {
+      const piece = redoPieces.pop();
+      if (!piece) return;
+      course.add(piece);
+      placedPieces.push(piece);
+      if (piece.userData.collider) obstacleColliders.push(piece.userData.collider);
+      refreshEditorButtons();
+      editorHelp.textContent = 'Piece restored.';
+    }
+
+    function tryPlaceFromScreen(event) {
+      if (!editorArmed || !placed || !course || !session) return false;
+      if (event.target.closest('#editorPanel, button, input, select, label')) return false;
+      const xrCamera = renderer.xr.getCamera(camera);
+      const ndc = new THREE.Vector2((event.clientX / innerWidth) * 2 - 1, -(event.clientY / innerHeight) * 2 + 1);
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(ndc, xrCamera);
+      course.updateMatrixWorld(true);
+      const inverse = course.matrixWorld.clone().invert();
+      const localOrigin = raycaster.ray.origin.clone().applyMatrix4(inverse);
+      const localDirection = raycaster.ray.direction.clone().transformDirection(inverse);
+      if (Math.abs(localDirection.y) < 0.0001) return true;
+      const distance = (0.04 - localOrigin.y) / localDirection.y;
+      if (distance < 0) return true;
+      const hit = localOrigin.addScaledVector(localDirection, distance);
+      addPieceAt(hit.x, hit.z);
+      event.preventDefault();
+      return true;
+    }
+
     function updateScale() {
       const value = Number(scaleInput.value);
       scaleValue.textContent = `${value.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}×`;
@@ -251,6 +424,42 @@
       if (ball.position.z < minZ) { ball.position.z = minZ; ballState.velocity.z = Math.abs(ballState.velocity.z) * 0.62; }
       if (ball.position.z > maxZ) { ball.position.z = maxZ; ballState.velocity.z = -Math.abs(ballState.velocity.z) * 0.62; }
 
+      // User-built obstacle collisions (course-local coordinates).
+      for (const collider of obstacleColliders) {
+        if (collider.kind === 'circle') {
+          const dx = ball.position.x - collider.x, dz = ball.position.z - collider.z;
+          const distance = Math.hypot(dx, dz), minDistance = collider.radius + ballRadius;
+          if (distance < minDistance && distance > 0.0001) {
+            const nx = dx / distance, nz = dz / distance;
+            ball.position.x = collider.x + nx * minDistance;
+            ball.position.z = collider.z + nz * minDistance;
+            const dot = ballState.velocity.x * nx + ballState.velocity.z * nz;
+            if (dot < 0) { ballState.velocity.x -= 1.55 * dot * nx; ballState.velocity.z -= 1.55 * dot * nz; }
+          }
+        } else if (collider.kind === 'box') {
+          const dx = ball.position.x - collider.x, dz = ball.position.z - collider.z;
+          const c = Math.cos(-collider.rotation), sn = Math.sin(-collider.rotation);
+          const lx = dx * c - dz * sn, lz = dx * sn + dz * c;
+          if (Math.abs(lx) < collider.halfX + ballRadius && Math.abs(lz) < collider.halfZ + ballRadius) {
+            const penX = collider.halfX + ballRadius - Math.abs(lx);
+            const penZ = collider.halfZ + ballRadius - Math.abs(lz);
+            if (penX < penZ) {
+              const sign = lx < 0 ? -1 : 1;
+              const wx = sign * Math.cos(collider.rotation), wz = -sign * Math.sin(collider.rotation);
+              ball.position.x += wx * penX; ball.position.z += wz * penX;
+              const dot = ballState.velocity.x * wx + ballState.velocity.z * wz;
+              if (dot < 0) { ballState.velocity.x -= 1.62 * dot * wx; ballState.velocity.z -= 1.62 * dot * wz; }
+            } else {
+              const sign = lz < 0 ? -1 : 1;
+              const wx = sign * Math.sin(collider.rotation), wz = sign * Math.cos(collider.rotation);
+              ball.position.x += wx * penZ; ball.position.z += wz * penZ;
+              const dot = ballState.velocity.x * wx + ballState.velocity.z * wz;
+              if (dot < 0) { ballState.velocity.x -= 1.62 * dot * wx; ballState.velocity.z -= 1.62 * dot * wz; }
+            }
+          }
+        }
+      }
+
       // Cup: the ball drops when it reaches the hole slowly enough.
       const dx = ball.position.x - 0.48;
       const dz = ball.position.z + 1.25;
@@ -266,7 +475,7 @@
     function startCharge(event) {
       if (!placed || !session || ballState.holed || ballState.charging) return;
       const target = event.target;
-      if (target.closest('button, input, label')) return;
+      if (target.closest('button, input, label, #editorPanel, .panel')) return;
       ballState.charging = true;
       ballState.chargeStart = performance.now();
       powerHud.style.display = 'block';
@@ -420,6 +629,8 @@
       course.position.y += 0.02;
       scene.add(course);
       placed = true;
+      placedPieces.length = 0; redoPieces.length = 0; obstacleColliders.length = 0;
+      editorArmed = false; toggleEditor(false); editorToggle.disabled = false; refreshEditorButtons();
       ball = course.children.find(child => child.isMesh && child.geometry.type === 'SphereGeometry') || window.__arGolfBall;
       ballState.strokes = 0;
       strokesLabel.textContent = 'Strokes: 0';
@@ -440,6 +651,7 @@
       ball = null;
       gameHud.style.display = 'none';
       aimHud.style.display = 'none';
+      toggleEditor(false); editorToggle.disabled = true;
       if (course) { scene.remove(course); course = null; }
       reticle.visible = false;
       startButton.hidden = false;
@@ -453,7 +665,20 @@
 
     // AR is started by the early, dependency-safe click handler above.
     placeButton.addEventListener('click', placeCourse);
-    document.addEventListener('pointerdown', startCharge, { passive: false });
+    editorToggle.addEventListener('click', () => toggleEditor());
+    armPieceButton.addEventListener('click', () => {
+      editorArmed = !editorArmed;
+      refreshEditorButtons();
+      editorHelp.textContent = editorArmed ? 'Tap an empty spot on the green to place the selected piece.' : 'Placement cancelled.';
+    });
+    rotatePieceButton.addEventListener('click', () => { pieceRotation += Math.PI / 4; editorHelp.textContent = `Piece rotation: ${Math.round(pieceRotation * 180 / Math.PI)}°`; });
+    undoPieceButton.addEventListener('click', undoPiece);
+    redoPieceButton.addEventListener('click', redoPiece);
+    document.addEventListener('pointerdown', (event) => {
+      if (tryPlaceFromScreen(event)) return;
+      if (event.target.closest('#editorPanel')) return;
+      startCharge(event);
+    }, { passive: false });
     document.addEventListener('pointerup', releaseShot);
     document.addEventListener('pointercancel', releaseShot);
     document.addEventListener('visibilitychange', () => { if (document.hidden) releaseShot(); });
