@@ -55,7 +55,7 @@
     <div class="panel" id="gameHud"><strong id="strokes">Strokes: 0</strong><div class="small" id="gameMessage">Hold anywhere to shoot</div></div>
     <div class="panel" id="editorPanel">
       <strong>🛠 Track Editor</strong>
-      <div class="small">Choose a piece, then tap an empty spot on your course.</div>
+      <div class="small">Choose a piece and add it to the end of your track. Pieces connect automatically.</div>
       <select id="pieceType" aria-label="Track piece">
         <option value="straight">Straight track</option>
         <option value="curve">Curved rail</option>
@@ -65,12 +65,12 @@
         <option value="bumper">Bumper</option>
       </select>
       <div class="editorActions">
-        <button id="armPiece">＋ Place piece</button>
+        <button id="armPiece">＋ Add next piece</button>
         <button id="rotatePiece" class="secondary">↻ Rotate</button>
         <button id="undoPiece" class="secondary" disabled>↶ Undo</button>
         <button id="redoPiece" class="secondary" disabled>↷ Redo</button>
       </div>
-      <div id="editorHelp" class="small">Pieces snap to a 25 cm grid. Tap Place piece to start.</div>
+      <div id="editorHelp" class="small">Your track starts blank. Add pieces one after another.</div>
     </div>
     <div id="aimHud">Aim by pointing your phone</div>
     <div class="panel" id="powerHud"><strong id="powerLabel">Shot power 0%</strong><div class="powerTrack"><div id="powerFill"></div></div></div>
@@ -138,6 +138,7 @@
     const redoPieceButton = document.querySelector('#redoPiece');
     const editorHelp = document.querySelector('#editorHelp');
     let editorOpen = false, editorArmed = false, pieceRotation = 0;
+    let trackCursor = new THREE.Vector3(0, 0, 1.05);
     const placedPieces = [], redoPieces = [], obstacleColliders = [];
 
     let renderer, scene, camera, session, hitTestSource, viewerSpace;
@@ -237,10 +238,25 @@
       armPieceButton.textContent = editorArmed ? 'Cancel placement' : '＋ Place piece';
     }
 
+    function clearTrack() {
+      for (const piece of placedPieces) course?.remove(piece);
+      placedPieces.length = 0;
+      redoPieces.length = 0;
+      obstacleColliders.length = 0;
+      trackCursor.set(0, 0, 1.05);
+      editorArmed = false;
+      refreshEditorButtons();
+    }
+
     function toggleEditor(force) {
+      const wasOpen = editorOpen;
       editorOpen = typeof force === 'boolean' ? force : !editorOpen;
       editorPanel.style.display = editorOpen ? 'block' : 'none';
       editorToggle.textContent = editorOpen ? '✕ Close editor' : '🛠 Track Editor';
+      if (editorOpen && !wasOpen) {
+        clearTrack();
+        editorHelp.textContent = 'Blank course! Add your first piece to begin building.';
+      }
       if (!editorOpen) {
         editorArmed = false;
         refreshEditorButtons();
@@ -301,22 +317,25 @@
       return root;
     }
 
-    function addPieceAt(x, z) {
+    function addNextPiece() {
       if (!course) return;
-      const snappedX = Math.round(x / 0.25) * 0.25;
-      const snappedZ = Math.round(z / 0.25) * 0.25;
-      if (Math.abs(snappedX) > 0.62 || Math.abs(snappedZ) > 1.35) {
-        editorHelp.textContent = 'That spot is too close to the course edge. Try inside the green.';
+      const direction = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), pieceRotation);
+      const center = trackCursor.clone().addScaledVector(direction, 0.39);
+      if (Math.abs(center.x) > 0.62 || Math.abs(center.z) > 1.35) {
+        editorHelp.textContent = 'Track reached the edge of the course. Rotate to build back in another direction.';
         return;
       }
-      const piece = makePiece(pieceType.value, snappedX, snappedZ, pieceRotation);
+      const piece = makePiece(pieceType.value, center.x, center.z, pieceRotation);
+      piece.userData.cursorBefore = trackCursor.clone();
+      piece.userData.cursorAfter = center.clone().addScaledVector(direction, 0.39);
       course.add(piece);
       placedPieces.push(piece);
+      trackCursor.copy(piece.userData.cursorAfter);
+      trackCursor.copy(piece.userData.cursorAfter);
       redoPieces.length = 0;
       if (piece.userData.collider) obstacleColliders.push(piece.userData.collider);
-      editorArmed = false;
       refreshEditorButtons();
-      editorHelp.textContent = `${pieceType.options[pieceType.selectedIndex].text} added. Choose another piece or keep playing.`;
+      editorHelp.textContent = `${pieceType.options[pieceType.selectedIndex].text} connected to the previous piece.`;
     }
 
     function removePiece(piece, destination) {
@@ -334,6 +353,7 @@
       const piece = placedPieces.pop();
       if (!piece) return;
       removePiece(piece, redoPieces);
+      trackCursor.copy(piece.userData.cursorBefore);
       refreshEditorButtons();
       editorHelp.textContent = 'Last piece removed. You can redo it.';
     }
@@ -343,30 +363,12 @@
       if (!piece) return;
       course.add(piece);
       placedPieces.push(piece);
+      trackCursor.copy(piece.userData.cursorAfter);
       if (piece.userData.collider) obstacleColliders.push(piece.userData.collider);
       refreshEditorButtons();
       editorHelp.textContent = 'Piece restored.';
     }
 
-    function tryPlaceFromScreen(event) {
-      if (!editorArmed || !placed || !course || !session) return false;
-      if (event.target.closest('#editorPanel, button, input, select, label')) return false;
-      const xrCamera = renderer.xr.getCamera(camera);
-      const ndc = new THREE.Vector2((event.clientX / innerWidth) * 2 - 1, -(event.clientY / innerHeight) * 2 + 1);
-      const raycaster = new THREE.Raycaster();
-      raycaster.setFromCamera(ndc, xrCamera);
-      course.updateMatrixWorld(true);
-      const inverse = course.matrixWorld.clone().invert();
-      const localOrigin = raycaster.ray.origin.clone().applyMatrix4(inverse);
-      const localDirection = raycaster.ray.direction.clone().transformDirection(inverse);
-      if (Math.abs(localDirection.y) < 0.0001) return true;
-      const distance = (0.04 - localOrigin.y) / localDirection.y;
-      if (distance < 0) return true;
-      const hit = localOrigin.addScaledVector(localDirection, distance);
-      addPieceAt(hit.x, hit.z);
-      event.preventDefault();
-      return true;
-    }
 
     function updateScale() {
       const value = Number(scaleInput.value);
@@ -667,15 +669,12 @@
     placeButton.addEventListener('click', placeCourse);
     editorToggle.addEventListener('click', () => toggleEditor());
     armPieceButton.addEventListener('click', () => {
-      editorArmed = !editorArmed;
-      refreshEditorButtons();
-      editorHelp.textContent = editorArmed ? 'Tap an empty spot on the green to place the selected piece.' : 'Placement cancelled.';
+      addNextPiece();
     });
     rotatePieceButton.addEventListener('click', () => { pieceRotation += Math.PI / 4; editorHelp.textContent = `Piece rotation: ${Math.round(pieceRotation * 180 / Math.PI)}°`; });
     undoPieceButton.addEventListener('click', undoPiece);
     redoPieceButton.addEventListener('click', redoPiece);
     document.addEventListener('pointerdown', (event) => {
-      if (tryPlaceFromScreen(event)) return;
       if (event.target.closest('#editorPanel')) return;
       startCharge(event);
     }, { passive: false });
