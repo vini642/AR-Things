@@ -29,9 +29,62 @@
   button { border:1px solid #4b879d; background:#102c3b; color:#eafaff; border-radius:10px; padding:9px 12px; font:600 12px system-ui; cursor:pointer; }
   button.primary { background:#07566a; border-color:#67e8f9; }
   button:disabled { opacity:.45; }
-  #message { margin:9px 0 0; color:#c5d8e2; font-size:11px; line-height:1.4; }
   #hideUi { position:fixed; z-index:6; right:10px; top:10px; display:none; }
   #hint { position:fixed; z-index:4; bottom:10px; left:50%; transform:translateX(-50%); color:#d5e9f4; background:#07121dcc; border:1px solid #315064; border-radius:20px; padding:6px 10px; font-size:10px; white-space:nowrap; }
+
+  .mini-dock { position:absolute; z-index:3; left:8px; right:8px; top:50%; transform:translateY(-50%); display:flex; flex-direction:column; gap:5px; align-items:flex-start; pointer-events:auto; }
+  .mini { min-width:42px; padding:7px 6px; border-radius:8px; font-size:9px; letter-spacing:.03em; background:rgba(5,24,35,.78); border-color:rgba(103,232,249,.55); backdrop-filter:blur(8px); }
+  .mini:active { background:#07566a; }
+  #glRight + .hud .mini-dock { align-items:flex-end; }
+  #hint { display:none; }
+  @media (orientation:landscape) {
+    .mini-dock { top:auto; bottom:50%; transform:translateY(50%); }
+    .panel.top { top:8px; }
+    .panel.bottom { bottom:8px; }
+  }
+\n
+  .hud { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+  .spatial-window {
+    position:absolute; pointer-events:auto; color:#eafaff;
+    background:linear-gradient(145deg,rgba(8,27,42,.88),rgba(4,13,25,.78));
+    border:1px solid rgba(103,232,249,.52); border-radius:12px;
+    box-shadow:0 10px 34px rgba(0,0,0,.42), inset 0 0 22px rgba(66,190,220,.06);
+    backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+    transform-style:preserve-3d; touch-action:none; user-select:none;\n    translate:var(--gyro-x,0px) var(--gyro-y,0px);
+  }
+  .window-bar {
+    display:flex; align-items:center; gap:7px; padding:7px 9px;
+    border-bottom:1px solid rgba(103,232,249,.23); color:#a8edfa;
+    font-size:clamp(8px,1.45vw,11px); letter-spacing:.1em; font-weight:750;
+  }
+  .window-dot { width:6px;height:6px;border-radius:50%;background:#67e8f9;box-shadow:0 0 9px #67e8f9; }
+  .window-tag { margin-left:auto; color:#82f4c5; font-size:8px; }
+  .window-content { padding:9px; }
+  .window-content p { margin:3px 0; font-size:clamp(8px,1.45vw,10px); color:#c8dce7; }
+  .window-content .status { color:#8ef7c5; }
+  .info-window { width:66%; left:17%; top:12%; transform:perspective(700px) rotateY(-5deg) rotateX(2deg); }
+  .control-window { width:78%; left:11%; top:34%; transform:perspective(700px) rotateY(4deg) rotateX(-2deg); }
+  .app-window { width:58%; left:21%; top:78%; transform:perspective(700px) rotateY(-4deg) rotateX(3deg); }
+  .window-caption { color:#67e8f9!important; font-weight:750; letter-spacing:.12em; margin-bottom:8px!important; }
+  .control-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .vr-button { min-width:0; padding:8px 5px; border-radius:8px; border:1px solid rgba(103,232,249,.4); background:rgba(15,61,79,.68); color:#e8fbff; font:700 clamp(8px,1.45vw,10px) system-ui; letter-spacing:.04em; }
+  .vr-button span { color:#67e8f9; margin-right:3px; }
+  .vr-button:active { background:#08708a; }
+  .vr-button.wide { grid-column:1 / -1; }
+  .window-help { opacity:.72; font-size:8px!important; margin-top:8px!important; }
+  .app-content { display:flex; align-items:center; gap:9px; }
+  .app-content b { display:block; font-size:clamp(9px,1.6vw,11px); }
+  .app-content small { display:block; color:#a9c5d3; font-size:8px; margin-top:2px; }
+  .app-icon { width:25px;height:25px;display:grid;place-items:center;border-radius:7px;background:#0d6075;color:#9ff5ff;font-size:12px; }
+  .reticle { position:absolute; left:50%; top:50%; width:15px;height:15px; transform:translate(-50%,-50%); border:1px solid rgba(160,245,255,.8); border-radius:50%; box-shadow:0 0 10px #67e8f977; pointer-events:none; }
+  .clock { color:#67e8f9!important; font-variant-numeric:tabular-nums; }
+  .dragging { opacity:.92; border-color:#a8f5ff; }
+  @media (orientation:landscape) {
+    .info-window { top:9%; width:56%; left:22%; }
+    .control-window { top:31%; width:68%; left:16%; }
+    .app-window { top:79%; width:50%; left:25%; }
+  }
+
   .hidden { display:none!important; }
   @media (orientation:portrait) { #controls { top:8px; } }
 </style>
@@ -39,41 +92,69 @@
 <body>
 <div id="stage" aria-label="Split-screen camera passthrough">
   <section class="eye"><canvas id="glLeft"></canvas><div class="hud" id="hudLeft">
-    <div class="panel top"><h2>NOVA / AR SYSTEM</h2><p class="status">● PASSTHROUGH ACTIVE</p><p>GYRO HUD · LEFT EYE</p></div>
-    <div class="panel center"><div class="reticle"></div><p>SPACE</p></div>
-    <div class="panel bottom"><h2>QUICK PANEL</h2><p>ROOM VIEW · HUD 01</p><p id="clockLeft">--:--:--</p></div>
+    <div class="spatial-window info-window">
+      <div class="window-bar"><span class="window-dot"></span> NOVA / ROOM STATUS <span class="window-tag">LIVE</span></div>
+      <div class="window-content"><p class="status">● CAMERA PASSTHROUGH</p><p>GYRO TRACKING · LEFT EYE</p><p class="clock" id="clockLeft">--:--:--</p></div>
+    </div>
+    <div class="spatial-window control-window">
+      <div class="window-bar"><span class="window-dot"></span> CONTROL CENTER <span class="window-tag">01</span></div>
+      <div class="window-content">
+        <p class="window-caption">NOVA AR-VR SYSTEM</p>
+        <div class="control-grid">
+          <button class="vr-button" data-action="camera"><span>◉</span> CAMERA</button>
+          <button class="vr-button" data-action="gyro"><span>⌖</span> GYROSCOPE</button>
+          <button class="vr-button" data-action="recenter"><span>◎</span> RECENTER</button>
+          <button class="vr-button" data-action="fullscreen"><span>⛶</span> FULLSCREEN</button>
+          <button class="vr-button wide" data-action="hud"><span>◈</span> TOGGLE HUD</button>
+        </div>
+        <p class="window-help">Tap a control · drag this window to reposition</p>
+      </div>
+    </div>
+    <div class="spatial-window app-window">
+      <div class="window-bar"><span class="window-dot"></span> ROOM APPS</div>
+      <div class="window-content app-content"><div class="app-icon">▶</div><div><b>Media Space</b><small>Virtual screen · coming soon</small></div></div>
+    </div>
+    <div class="reticle"></div>
   </div></section>
   <section class="eye"><canvas id="glRight"></canvas><div class="hud" id="hudRight">
-    <div class="panel top"><h2>NOVA / AR SYSTEM</h2><p class="status">● PASSTHROUGH ACTIVE</p><p>GYRO HUD · RIGHT EYE</p></div>
-    <div class="panel center"><div class="reticle"></div><p>SPACE</p></div>
-    <div class="panel bottom"><h2>QUICK PANEL</h2><p>ROOM VIEW · HUD 02</p><p id="clockRight">--:--:--</p></div>
+    <div class="spatial-window info-window">
+      <div class="window-bar"><span class="window-dot"></span> NOVA / ROOM STATUS <span class="window-tag">LIVE</span></div>
+      <div class="window-content"><p class="status">● CAMERA PASSTHROUGH</p><p>GYRO TRACKING · RIGHT EYE</p><p class="clock" id="clockRight">--:--:--</p></div>
+    </div>
+    <div class="spatial-window control-window">
+      <div class="window-bar"><span class="window-dot"></span> CONTROL CENTER <span class="window-tag">01</span></div>
+      <div class="window-content">
+        <p class="window-caption">NOVA AR-VR SYSTEM</p>
+        <div class="control-grid">
+          <button class="vr-button" data-action="camera"><span>◉</span> CAMERA</button>
+          <button class="vr-button" data-action="gyro"><span>⌖</span> GYROSCOPE</button>
+          <button class="vr-button" data-action="recenter"><span>◎</span> RECENTER</button>
+          <button class="vr-button" data-action="fullscreen"><span>⛶</span> FULLSCREEN</button>
+          <button class="vr-button wide" data-action="hud"><span>◈</span> TOGGLE HUD</button>
+        </div>
+        <p class="window-help">Tap a control · drag this window to reposition</p>
+      </div>
+    </div>
+    <div class="spatial-window app-window">
+      <div class="window-bar"><span class="window-dot"></span> ROOM APPS</div>
+      <div class="window-content app-content"><div class="app-icon">▶</div><div><b>Media Space</b><small>Virtual screen · coming soon</small></div></div>
+    </div>
+    <div class="reticle"></div>
   </div></section>
 </div>
 
-<div id="controls">
-  <h1>Nova AR-VR 🥽</h1>
-  <p class="sub">Camera passthrough · duplicated-eye HUD · gyroscope response</p>
-  <div class="actions">
-    <button class="primary" id="startCamera">Start camera</button>
-    <button id="startGyro">Enable gyroscope</button>
-    <button id="recenter">Recenter</button>
-    <button id="fullscreen">Fullscreen</button>
-    <button id="toggleHud">Hide HUD</button>
-  </div>
-  <p id="message">Tap “Start camera” and allow camera access. Use the rear camera. For motion sensing, enable gyroscope separately. Works best over HTTPS (or localhost).</p>
-</div>
-<button id="hideUi">Show controls</button>
-<div id="hint">Split-screen preview · same image in both eyes</div>
+
 <video id="video" playsinline muted autoplay class="hidden"></video>
 
 <script>
 (() => {
   const video = document.getElementById('video');
-  const message = document.getElementById('message');
   const canvases = [document.getElementById('glLeft'), document.getElementById('glRight')];
   const huds = [document.getElementById('hudLeft'), document.getElementById('hudRight')];
+  const statusLines = [...document.querySelectorAll('.info-window .status')];
+  const setStatus = text => statusLines.forEach(el => el.textContent = '● ' + text);
   let stream = null, gyroOn = false, hudVisible = true;
-  let baseBeta = 0, baseGamma = 0, smoothX = 0, smoothY = 0;
+  let baseBeta = null, baseGamma = null, smoothX = 0, smoothY = 0;
   const glStates = [];
 
   const vertexSource = `#version 300 es
@@ -91,8 +172,8 @@
     in vec2 v_uv;
     out vec4 outColor;
     void main() {
-      vec2 uv = v_uv;
-      // Crop to fill each eye viewport while preserving the camera aspect ratio.
+      // Correct the camera texture's vertical orientation.
+      vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
       float screenAspect = u_resolution.x / u_resolution.y;
       float videoAspect = u_ready;
       if (screenAspect > videoAspect) {
@@ -102,30 +183,31 @@
         float visibleX = screenAspect / videoAspect;
         uv.x = (uv.x - 0.5) * visibleX + 0.5;
       }
-      vec4 c = texture(u_video, uv);
-      outColor = vec4(c.rgb, 1.0);
+      outColor = vec4(texture(u_video, uv).rgb, 1.0);
     }`;
 
-  function shader(gl, type, src) {
+  function compile(gl, type, source) {
     const s = gl.createShader(type);
-    gl.shaderSource(s, src); gl.compileShader(s);
+    gl.shaderSource(s, source);
+    gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
     return s;
   }
   function initCanvas(canvas) {
-    const gl = canvas.getContext('webgl2', { alpha:false, antialias:false, powerPreference:'high-performance' });
+    const gl = canvas.getContext('webgl2', {alpha:false, antialias:false, powerPreference:'high-performance'});
     if (!gl) throw new Error('WebGL2 is unavailable in this browser.');
     const program = gl.createProgram();
-    gl.attachShader(program, shader(gl, gl.VERTEX_SHADER, vertexSource));
-    gl.attachShader(program, shader(gl, gl.FRAGMENT_SHADER, fragmentSource));
+    gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vertexSource));
+    gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragmentSource));
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(program, 'a_position');
-    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -133,118 +215,187 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.uniform1i(gl.getUniformLocation(program, 'u_video'), 0);
-    glStates.push({gl, texture, resolution:gl.getUniformLocation(program,'u_resolution'), aspect:gl.getUniformLocation(program,'u_ready')});
+    glStates.push({
+      gl, texture,
+      resolution: gl.getUniformLocation(program, 'u_resolution'),
+      aspect: gl.getUniformLocation(program, 'u_ready')
+    });
   }
   try { canvases.forEach(initCanvas); }
-  catch (e) { message.textContent = 'Graphics setup failed: ' + e.message; }
+  catch (e) { setStatus('GRAPHICS ERROR · ' + e.message); }
 
   function resize() {
-    canvases.forEach((c, i) => {
+    canvases.forEach((canvas, i) => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.max(1, Math.floor(c.clientWidth * dpr));
-      const h = Math.max(1, Math.floor(c.clientHeight * dpr));
-      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-      const s = glStates[i];
-      if (s) { s.gl.viewport(0,0,w,h); s.gl.uniform2f(s.resolution,w,h); }
+      const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+      const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w; canvas.height = h;
+      }
+      const state = glStates[i];
+      if (state) {
+        state.gl.viewport(0, 0, w, h);
+        state.gl.uniform2f(state.resolution, w, h);
+      }
     });
   }
   window.addEventListener('resize', resize);
+
   function draw() {
     resize();
     if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
       const aspect = video.videoWidth / video.videoHeight;
-      glStates.forEach(({gl,texture,aspect:aspectLoc}) => {
-        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texture);
+      glStates.forEach(({gl, texture, aspect:aspectLoc}) => {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
         try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video); } catch (_) {}
         gl.uniform1f(aspectLoc, aspect);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       });
     } else {
-      glStates.forEach(({gl}) => { gl.clearColor(.015,.025,.04,1); gl.clear(gl.COLOR_BUFFER_BIT); });
+      glStates.forEach(({gl}) => {
+        gl.clearColor(.015, .025, .04, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      });
     }
     requestAnimationFrame(draw);
   }
   requestAnimationFrame(draw);
 
-  document.getElementById('startCamera').addEventListener('click', async () => {
+  async function startCamera() {
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera access requires HTTPS and a supported browser.');
-      if (stream) stream.getTracks().forEach(t => t.stop());
+      if (stream) stream.getTracks().forEach(track => track.stop());
       stream = await navigator.mediaDevices.getUserMedia({
         audio:false,
-        video:{ facingMode:{ ideal:'environment' }, width:{ ideal:1920 }, height:{ ideal:1080 }, frameRate:{ ideal:30, max:60 } }
+        video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}, frameRate:{ideal:30, max:60}}
       });
       video.srcObject = stream;
       await video.play();
-      message.textContent = 'Camera running: ' + (video.videoWidth || '?') + '×' + (video.videoHeight || '?') + '. Both eyes show the same camera image.';
-    } catch (e) { message.textContent = 'Camera error: ' + e.message; }
-  });
+      setStatus('PASSTHROUGH ACTIVE · ' + video.videoWidth + '×' + video.videoHeight);
+    } catch (e) {
+      setStatus('CAMERA ERROR · ' + e.message);
+    }
+  }
 
   function orientation(e) {
-    if (e.beta == null || e.gamma == null) return;
-    if (!gyroOn) return;
-    const dx = Math.max(-1, Math.min(1, (e.gamma - baseGamma) / 35));
-    const dy = Math.max(-1, Math.min(1, (e.beta - baseBeta) / 35));
-    smoothX += (dx - smoothX) * .12;
-    smoothY += (dy - smoothY) * .12;
-    huds.forEach((hud, i) => {
-      const eyeSign = i === 0 ? -1 : 1;
-      hud.style.transform = `translate3d(${(-smoothX * 13 + eyeSign * smoothX * 2).toFixed(1)}px, ${(smoothY * 10).toFixed(1)}px, 0)`;
+    if (!gyroOn || e.beta == null || e.gamma == null) return;
+    if (baseBeta == null || baseGamma == null) {
+      baseBeta = e.beta; baseGamma = e.gamma;
+    }
+    const dx = Math.max(-1, Math.min(1, (e.gamma - baseGamma) / 38));
+    const dy = Math.max(-1, Math.min(1, (e.beta - baseBeta) / 38));
+    smoothX += (dx - smoothX) * .14;
+    smoothY += (dy - smoothY) * .14;
+    huds.forEach(hud => {
+      hud.style.setProperty('--gyro-x', `${(-smoothX * 18).toFixed(1)}px`);
+      hud.style.setProperty('--gyro-y', `${(smoothY * 13).toFixed(1)}px`);
     });
   }
   window.addEventListener('deviceorientation', orientation, true);
-  document.getElementById('startGyro').addEventListener('click', async () => {
+
+  async function startGyro() {
     try {
       if (typeof DeviceOrientationEvent === 'undefined') throw new Error('Device orientation is not supported.');
       if (typeof DeviceOrientationEvent.requestPermission === 'function') {
         const result = await DeviceOrientationEvent.requestPermission();
         if (result !== 'granted') throw new Error('Motion permission was not granted.');
       }
-      gyroOn = true;
-      message.textContent = 'Gyroscope enabled. Move the phone gently to move the HUD. This is a visual demo, not full 6DoF tracking.';
-    } catch (e) { message.textContent = 'Motion error: ' + e.message; }
-  });
-  document.getElementById('recenter').addEventListener('click', () => {
-    // Current device orientation becomes the neutral point on the next sensor reading.
-    const handler = e => {
-      if (e.beta != null && e.gamma != null) {
-        baseBeta = e.beta; baseGamma = e.gamma; smoothX = smoothY = 0;
-        window.removeEventListener('deviceorientation', handler, true);
-        message.textContent = 'HUD recentered.';
-      }
-    };
-    window.addEventListener('deviceorientation', handler, true);
-    if (!gyroOn) message.textContent = 'Enable the gyroscope first, then recenter.';
-  });
-  document.getElementById('fullscreen').addEventListener('click', async () => {
-    try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); else await document.exitFullscreen(); }
-    catch (e) { message.textContent = 'Fullscreen unavailable: ' + e.message; }
-  });
-  const controls = document.getElementById('controls');
-  document.getElementById('toggleHud').addEventListener('click', () => {
+      baseBeta = null; baseGamma = null; gyroOn = true;
+      setStatus('GYROSCOPE ACTIVE · 3DOF');
+    } catch (e) {
+      setStatus('MOTION ERROR · ' + e.message);
+    }
+  }
+
+  function recenter() {
+    if (!gyroOn) { setStatus('ENABLE GYROSCOPE FIRST'); return; }
+    baseBeta = null; baseGamma = null; smoothX = 0; smoothY = 0;
+    huds.forEach(hud => {
+      hud.style.setProperty('--gyro-x', '0px');
+      hud.style.setProperty('--gyro-y', '0px');
+    });
+    setStatus('VIEW RECENTERED');
+  }
+
+  async function toggleFullscreen() {
+    try {
+      if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+      else await document.exitFullscreen();
+    } catch (e) {
+      setStatus('FULLSCREEN ERROR · ' + e.message);
+    }
+  }
+
+  function toggleHud() {
     hudVisible = !hudVisible;
-    huds.forEach(h => h.classList.toggle('hidden', !hudVisible));
-    document.getElementById('toggleHud').textContent = hudVisible ? 'Hide HUD' : 'Show HUD';
-  });
-  document.getElementById('hideUi').addEventListener('click', () => {
-    controls.classList.remove('hidden');
-    document.getElementById('hideUi').style.display = 'none';
-  });
-  // Keep the setup controls available until the user explicitly enters fullscreen.
-  document.addEventListener('fullscreenchange', () => {
-    if (document.fullscreenElement) {
-      controls.classList.add('hidden');
-      document.getElementById('hideUi').style.display = 'block';
-    } else {
-      controls.classList.remove('hidden');
-      document.getElementById('hideUi').style.display = 'none';
+    document.querySelectorAll('.info-window,.app-window,.reticle').forEach(el => el.classList.toggle('hidden', !hudVisible));
+    document.querySelectorAll('[data-action="hud"]').forEach(button => {
+      button.innerHTML = hudVisible ? '<span>◈</span> TOGGLE HUD' : '<span>◈</span> SHOW HUD';
+    });
+    setStatus(hudVisible ? 'HUD VISIBLE' : 'HUD MINIMIZED');
+  }
+
+  document.addEventListener('click', async event => {
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+    switch (button.dataset.action) {
+      case 'camera': await startCamera(); break;
+      case 'gyro': await startGyro(); break;
+      case 'recenter': recenter(); break;
+      case 'fullscreen': await toggleFullscreen(); break;
+      case 'hud': toggleHud(); break;
     }
   });
+
+  // Dragging a window in either eye mirrors its position in the other eye.
+  document.querySelectorAll('.spatial-window').forEach(panel => {
+    let pointerId = null, startX = 0, startY = 0, initialLeft = 0, initialTop = 0;
+    panel.addEventListener('pointerdown', e => {
+      if (e.target.closest('button')) return;
+      const eye = panel.closest('.eye');
+      const eyeRect = eye.getBoundingClientRect();
+      const rect = panel.getBoundingClientRect();
+      pointerId = e.pointerId;
+      startX = e.clientX; startY = e.clientY;
+      initialLeft = rect.left - eyeRect.left;
+      initialTop = rect.top - eyeRect.top;
+      panel.setPointerCapture(pointerId);
+      panel.classList.add('dragging');
+    });
+    panel.addEventListener('pointermove', e => {
+      if (pointerId !== e.pointerId) return;
+      const eyeRect = panel.closest('.eye').getBoundingClientRect();
+      const left = Math.max(0, Math.min(eyeRect.width - panel.offsetWidth, initialLeft + e.clientX - startX));
+      const top = Math.max(0, Math.min(eyeRect.height - panel.offsetHeight, initialTop + e.clientY - startY));
+      const kind = ['info-window','control-window','app-window'].find(name => panel.classList.contains(name));
+      document.querySelectorAll('.' + kind).forEach(other => {
+        other.style.left = `${left}px`;
+        other.style.top = `${top}px`;
+        other.style.width = `${Math.min(panel.offsetWidth, eyeRect.width - left)}px`;
+        other.style.transform = 'translate(var(--gyro-x,0px),var(--gyro-y,0px))';
+      });
+    });
+    const stop = e => {
+      if (pointerId === e.pointerId) {
+        pointerId = null;
+        document.querySelectorAll('.' + ['info-window','control-window','app-window'].find(name => panel.classList.contains(name)))
+          .forEach(other => other.classList.remove('dragging'));
+      }
+    };
+    panel.addEventListener('pointerup', stop);
+    panel.addEventListener('pointercancel', stop);
+  });
+
+  document.addEventListener('fullscreenchange', () => setStatus(document.fullscreenElement ? 'HEADSET MODE' : 'PREVIEW MODE'));
+
   function tick() {
-    const t = new Date().toLocaleTimeString();
-    document.getElementById('clockLeft').textContent = t;
-    document.getElementById('clockRight').textContent = t;
+    const time = new Date().toLocaleTimeString();
+    const left = document.getElementById('clockLeft');
+    const right = document.getElementById('clockRight');
+    if (left) left.textContent = time;
+    if (right) right.textContent = time;
     setTimeout(tick, 500);
   }
   tick();
