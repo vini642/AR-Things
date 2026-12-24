@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#050b13">
-<title>Nova AR-VR v1.0 — Inline 6DoF Tracking</title>
+<title>Nova AR-VR v1.2 — XR transition diagnostics</title>
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#03070c;color:#eafaff;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
@@ -33,7 +33,7 @@
   <section class="eye"><video id="videoR" autoplay muted playsinline></video><canvas class="scene" id="glR"></canvas><div class="reticle"></div></section>
 </div>
 <div id="setup">
-  <h1>Nova AR-VR v1.0 🥽</h1>
+  <h1>Nova AR-VR v1.2 🥽</h1>
   <p>Enable 6DoF to start an ARCore/WebXR immersive AR session. The system supplies camera passthrough and real phone pose tracking; Nova renders its floating windows in two eye views. The regular camera + gyroscope mode is restored when you exit.</p>
   <div class="actions">
     <button class="primary" id="cameraBtn">Start camera</button>
@@ -63,7 +63,7 @@
   let lastTick=0;
   let xrSession=null, xrMode=false, xrStarting=false, xrOrigin=null;
   let xrViewMatrix=null, xrGazeOrigin=[0,0,0], xrGazeForward=[0,0,-1];
-  let xrRecenterRequested=false, xrLastEmulatedPosition=null;
+  let xrRecenterRequested=false, xrLastEmulatedPosition=null, xrLastFailure='';
   let gazeTarget=null,gazeElapsed=0,gazeFired=null;
   const reticles=[...document.querySelectorAll('.reticle')];
   const renderers=[];
@@ -373,8 +373,11 @@
       xrViewMatrix=null;
       xrRecenterRequested=false;
       xrLastEmulatedPosition=null;
+      xrLastFailure='';
       gazeTarget=null;gazeElapsed=0;gazeFired=null;
 
+      document.getElementById('setup').classList.add('hidden');
+      document.getElementById('showSetup').classList.add('visible');
       setStatus('Immersive AR active · waiting for ARCore tracking…');
 
       session.addEventListener('end',()=>{
@@ -384,8 +387,11 @@
           xrOrigin=null;
           xrViewMatrix=null;
           xrLastEmulatedPosition=null;
-          setStatus('6DoF session ended · restoring regular camera + gyroscope mode…');
-          startCamera();
+          document.getElementById('showSetup').classList.remove('visible');
+          setStatus(xrLastFailure
+            ? '6DoF stopped after a rendering error: '+xrLastFailure
+            : '6DoF session ended. Camera + gyroscope mode is available again.');
+          if(!stream)startCamera();
         }
       },{once:true});
 
@@ -393,7 +399,7 @@
       const onXRFrame=(time,frame)=>{
         if(xrSession!==session||!xrMode)return;
         session.requestAnimationFrame(onXRFrame);
-
+        try{
         const pose=frame.getViewerPose(referenceSpace);
         if(!pose){
           if(time>5000)setStatus('AR session is active but ARCore has not supplied a viewer pose yet. Move the phone gently and check AR services.');
@@ -448,6 +454,13 @@
           const fov=72*Math.PI/180;
           drawMeshes(renderers[0],perspective(fov,left.width/left.height,.05,40),leftView,left);
           drawMeshes(renderers[0],perspective(fov,right.width/right.height,.05,40),rightView,right);
+        }else{
+          throw Error('WebXR returned no usable eye views.');
+        }
+        }catch(frameError){
+          xrLastFailure=(frameError?.name?frameError.name+': ':'')+(frameError?.message||String(frameError));
+          setStatus('6DoF render error: '+xrLastFailure);
+          try{session.end();}catch(_){}
         }
       };
 
@@ -460,7 +473,9 @@
       xrMode=false;
       xrOrigin=null;
       xrViewMatrix=null;
-      setStatus('6DoF unavailable: '+(e?.message||e)+' · restoring regular camera mode.');
+      document.getElementById('setup').classList.remove('hidden');
+      document.getElementById('showSetup').classList.remove('visible');
+      setStatus('6DoF unavailable: '+(e?.name?e.name+': ':'')+(e?.message||e)+' · restoring regular camera mode.');
       if(!stream)await startCamera();
     }finally{
       xrStarting=false;
