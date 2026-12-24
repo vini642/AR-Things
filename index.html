@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#050b13">
-<title>Nova AR-VR v0.9 — Spatial UI</title>
+<title>Nova AR-VR v1.0 — Unified Headset Mode</title>
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#03070c;color:#eafaff;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
@@ -24,7 +24,12 @@
   #setup.hidden{display:none}
   #showSetup{position:fixed;z-index:9;top:8px;left:50%;transform:translateX(-50%);display:none;padding:6px 10px;font-size:10px;opacity:.8}
   #showSetup.visible{display:block}
-  .reticle{position:absolute;z-index:6;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);border:1.5px solid rgba(235,250,255,.8);border-radius:50%;box-shadow:0 0 5px #000;pointer-events:none;transition:transform .12s,border-color .12s,box-shadow .12s}\n  .reticle::after{content:"";position:absolute;left:50%;top:50%;width:3px;height:3px;transform:translate(-50%,-50%);border-radius:50%;background:#eafaff}\n  .reticle::before{content:"";position:absolute;inset:-6px;border-radius:50%;background:conic-gradient(#67e8f9 var(--dwell,0%),rgba(255,255,255,.14) 0);mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1px));opacity:0}\n  .reticle.dwell{transform:translate(-50%,-50%) scale(1.35);border-color:#67e8f9;box-shadow:0 0 12px #67e8f9}\n  .reticle.dwell::before{opacity:1}\n  #hint{position:fixed;z-index:8;bottom:8px;left:50%;transform:translateX(-50%);padding:5px 9px;border-radius:20px;background:#07121dcc;border:1px solid #315064;color:#cde5ef;font-size:10px;white-space:nowrap;pointer-events:none}
+  .reticle{position:absolute;z-index:6;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);border:1.5px solid rgba(235,250,255,.8);border-radius:50%;box-shadow:0 0 5px #000;pointer-events:none;transition:transform .12s,border-color .12s,box-shadow .12s}
+  .reticle::after{content:"";position:absolute;left:50%;top:50%;width:3px;height:3px;transform:translate(-50%,-50%);border-radius:50%;background:#eafaff}
+  .reticle::before{content:"";position:absolute;inset:-6px;border-radius:50%;background:conic-gradient(#67e8f9 var(--dwell,0%),rgba(255,255,255,.14) 0);mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1px));opacity:0}
+  .reticle.dwell{transform:translate(-50%,-50%) scale(1.35);border-color:#67e8f9;box-shadow:0 0 12px #67e8f9}
+  .reticle.dwell::before{opacity:1}
+  #hint{position:fixed;z-index:8;bottom:8px;left:50%;transform:translateX(-50%);padding:5px 9px;border-radius:20px;background:#07121dcc;border:1px solid #315064;color:#cde5ef;font-size:10px;white-space:nowrap;pointer-events:none}
 </style>
 </head>
 <body>
@@ -33,20 +38,17 @@
   <section class="eye"><video id="videoR" autoplay muted playsinline></video><canvas class="scene" id="glR"></canvas><div class="reticle"></div></section>
 </div>
 <div id="setup">
-  <h1>Nova AR-VR v0.9 🥽</h1>
-  <p>Compact 3D floating windows placed about 1.4–1.8m away. With the gyroscope enabled, look at a Control Center button for 1.2 seconds to select it, or tap the button. The optional 6DoF mode needs WebXR/ARCore support.</p>
+  <h1>Nova AR-VR v1.0 🥽</h1>
+  <p>One button starts headset mode with AR camera passthrough, positional tracking and a left/right stereo view. On phones that provide only one AR view, Nova generates the two eye views itself. This requires WebXR AR tracking support.</p>
   <div class="actions">
-    <button class="primary" id="cameraBtn">Start camera</button>
-    <button id="gyroBtn">Enable gyroscope</button>
-    <button class="primary" id="xrBtn">Try 6DoF AR tracking</button>
+    <button class="primary" id="startModeBtn">Start headset mode</button>
     <button id="recenterBtn">Recenter view</button>
-    <button id="fullscreenBtn">Enter headset mode</button>
     <button id="closeBtn">Close setup</button>
   </div>
-  <div id="status">Start the camera, then enable motion. 6DoF is optional and requires HTTPS + WebXR/ARCore support.</div>
+  <div id="status">Tap Start headset mode to request tracking and stereo rendering together. Use HTTPS.</div>
 </div>
 <button id="showSetup">SYSTEM MENU</button>
-<div id="hint">Compact nearby windows · look at a button for 1.2s or tap it · 6DoF needs WebXR/ARCore</div>
+<div id="hint">Headset mode · gaze at a Control Center button for 1.2s</div>
 
 <script>
 (() => {
@@ -54,14 +56,16 @@
   const canvases=[document.getElementById('glL'),document.getElementById('glR')];
   const status=document.getElementById('status');
   const hint=document.getElementById('hint');
-  const defaultHint='Compact nearby windows · look at a button for 1.2s or tap it · 6DoF needs WebXR/ARCore';
+  const defaultHint='Headset mode · gaze at a Control Center button for 1.2s';
   const setStatus=s=>status.textContent=s;
   let stream=null,gyroEnabled=false,showPanels=true;
   let referenceOrientation=null;
   let targetForward=[0,0,-1], targetUp=[0,1,0];
   let smoothForward=[0,0,-1], smoothUp=[0,1,0];
   let lastTick=0;
-  let xrSession=null, xrMode=false, xrOrigin=null;
+  let xrSession=null, xrMode=false, xrOrigin=null, xrReferenceSpace=null;
+  let xrRecenterRequested=false, xrGazeOrigin=[0,0,0], xrGazeForward=[0,0,-1];
+  let xrLastFrame=0, xrPositionIsEmulated=null;
   let gazeTarget=null,gazeElapsed=0,gazeFired=null;
   const reticles=[...document.querySelectorAll('.reticle')];
   const renderers=[];
@@ -118,6 +122,40 @@
     }
     return out;
   }
+  function translationMatrix(x,y,z){
+    return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1]);
+  }
+  function quaternionFromMatrix(m){
+    const m00=m[0],m11=m[5],m22=m[10];
+    const m01=m[4],m02=m[8],m10=m[1],m12=m[9],m20=m[2],m21=m[6];
+    const trace=m00+m11+m22;
+    let w,x,y,z,s;
+    if(trace>0){
+      s=Math.sqrt(trace+1)*2;w=.25*s;x=(m21-m12)/s;y=(m02-m20)/s;z=(m10-m01)/s;
+    }else if(m00>m11&&m00>m22){
+      s=Math.sqrt(1+m00-m11-m22)*2;w=(m21-m12)/s;x=.25*s;y=(m01+m10)/s;z=(m02+m20)/s;
+    }else if(m11>m22){
+      s=Math.sqrt(1+m11-m00-m22)*2;w=(m02-m20)/s;x=(m01+m10)/s;y=.25*s;z=(m12+m21)/s;
+    }else{
+      s=Math.sqrt(1+m22-m00-m11)*2;w=(m10-m01)/s;x=(m02+m20)/s;y=(m12+m21)/s;z=.25*s;
+    }
+    return [w,x,y,z];
+  }
+  function updateXRGaze(pose){
+    if(!xrOrigin)return;
+    const baseQ=quaternionFromMatrix(xrOrigin);
+    const currentMatrix=pose.transform.matrix;
+    const currentQ=quaternionFromMatrix(currentMatrix);
+    const relativeQ=qMul(qInverse(baseQ),currentQ);
+    const delta=[
+      currentMatrix[12]-xrOrigin[12],
+      currentMatrix[13]-xrOrigin[13],
+      currentMatrix[14]-xrOrigin[14]
+    ];
+    xrGazeOrigin=qRotate(qInverse(baseQ),delta);
+    xrGazeForward=normalize3(qRotate(relativeQ,[0,0,-1]));
+  }
+
   function makePanelTexture(title,lines,buttons){
     const c=document.createElement('canvas');c.width=640;c.height=420;
     const x=c.getContext('2d');
@@ -139,8 +177,8 @@
     return c;
   }
   const panels=[
-    {id:'status',pos:[-.42,.34,-1.65],size:[.33,.21],texture:makePanelTexture('NOVA / ROOM STATUS',['PASSTHROUGH CAMERA','GYROSCOPE · 3DOF','WORLD-SPACE UI'])},
-    {id:'control',pos:[0,0,-1.4],size:[.49,.325],texture:makePanelTexture('CONTROL CENTER',['Tap a button to operate the headset','Panels are real 3D planes in the scene'],['START CAMERA','ENABLE GYRO','RECENTER VIEW','TOGGLE SIDE PANELS','FULLSCREEN'])},
+    {id:'status',pos:[-.42,.34,-1.65],size:[.33,.21],texture:makePanelTexture('NOVA / ROOM STATUS',['AR CAMERA PASSTHROUGH','POSITION + ROTATION','STEREO · LEFT / RIGHT'])},
+    {id:'control',pos:[0,0,-1.4],size:[.49,.325],texture:makePanelTexture('CONTROL CENTER',['Tap a button to operate the headset','Panels are real 3D planes in the scene'],['RECENTER VIEW','TOGGLE SIDE PANELS','EXIT HEADSET MODE','SHOW SYSTEM MENU','FULLSCREEN'])},
     {id:'media',pos:[.46,-.30,-1.8],size:[.36,.215],texture:makePanelTexture('MEDIA SPACE',['Virtual display surface','Media app support: future build'])}
   ];
 
@@ -191,6 +229,15 @@
       gl.drawArrays(gl.TRIANGLES,0,6);
     });
   }
+  function drawXRReticle(gl,viewport){
+    const cx=Math.floor(viewport.x+viewport.width/2);
+    const cy=Math.floor(viewport.y+viewport.height/2);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(cx-2,cy-2,4,4);
+    gl.clearColor(.82,.96,1,.95);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.disable(gl.SCISSOR_TEST);
+  }
   function blendDirection(current,target,t){
     return normalize3([
       current[0]+(target[0]-current[0])*t,
@@ -223,7 +270,8 @@
       stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:60}}});
       videos.forEach(v=>{v.srcObject=stream;v.play().catch(()=>{});});
       setStatus('Camera active · duplicated passthrough feed.');
-    }catch(e){setStatus('Camera error: '+e.message);}
+      return true;
+    }catch(e){setStatus('Camera error: '+e.message);return false;}
   }
   // Quaternion helpers. DeviceOrientation is an intrinsic Z-X'-Y'' rotation.
   function qMul(a,b){
@@ -278,86 +326,179 @@
     }catch(e){setStatus('Gyroscope error: '+e.message);}
   }
   function recenter(){
+    if(xrMode){
+      xrRecenterRequested=true;
+      setStatus('Recenter requested. Hold the phone facing your preferred forward direction.');
+      return;
+    }
     referenceOrientation=null;
     targetForward=[0,0,-1];targetUp=[0,1,0];
     smoothForward=[0,0,-1];smoothUp=[0,1,0];
     setStatus('View recentered. Hold your preferred forward direction for a moment.');
   }
   async function fullscreen(){try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();else await document.exitFullscreen();}catch(e){setStatus('Fullscreen error: '+e.message);}}
-  async function startSixDof(){
-    let session=null;
-    try{
-      if(!navigator.xr)throw Error('WebXR is unavailable in this browser. Rotation mode will still work.');
-      const supported=await navigator.xr.isSessionSupported('immersive-ar');
-      if(!supported)throw Error('This phone/browser does not expose immersive AR tracking. 6DoF needs WebXR with ARCore support.');
-      const gl=renderers[0]?.gl;
-      if(!gl)throw Error('The WebGL renderer did not initialize.');
-      if(!gl.makeXRCompatible)throw Error('This browser cannot make its WebGL context XR-compatible.');
-      await gl.makeXRCompatible();
+  async function setupXRSession(session){
+    const gl=renderers[0]?.gl;
+    if(!gl)throw Error('WebGL2 renderer did not initialize.');
+    if(!gl.makeXRCompatible)throw Error('This browser cannot create an XR-compatible WebGL context.');
+    await gl.makeXRCompatible();
 
-      // Release the manual camera stream so ARCore can own the camera.
+    // A transparent AR layer keeps the phone camera passthrough behind our
+    // virtual windows. The AR tracking session supplies the live 6DoF pose.
+    const layer=new XRWebGLLayer(session,gl,{alpha:true,depth:true,stencil:false,antialias:true});
+    session.updateRenderState({baseLayer:layer});
+    xrReferenceSpace=await session.requestReferenceSpace('local');
+    xrSession=session;xrMode=true;xrOrigin=null;xrRecenterRequested=false;
+    xrLastFrame=0;xrPositionIsEmulated=null;
+    document.getElementById('setup').classList.add('hidden');
+    document.getElementById('showSetup').classList.add('visible');
+    setStatus('Headset mode active · starting positional tracking and stereo rendering…');
+
+    session.addEventListener('end',()=>{
+      if(xrSession===session){
+        xrSession=null;xrMode=false;xrOrigin=null;xrReferenceSpace=null;
+        document.getElementById('showSetup').classList.remove('visible');
+        setStatus('Headset session ended. Tap Start headset mode to enter again.');
+        requestAnimationFrame(draw);
+      }
+    },{once:true});
+
+    const onXRFrame=(time,frame)=>{
+      if(xrSession!==session||!xrMode)return;
+      session.requestAnimationFrame(onXRFrame);
+      const pose=frame.getViewerPose(xrReferenceSpace);
+      if(!pose)return;
+
+      if(!xrOrigin||xrRecenterRequested){
+        xrOrigin=new Float32Array(pose.transform.matrix);
+        xrRecenterRequested=false;
+        gazeTarget=null;gazeElapsed=0;gazeFired=null;
+      }
+      updateXRGaze(pose);
+      const dt=Math.min(.05,(time-xrLastFrame)/1000||.016);xrLastFrame=time;
+      updateGaze(dt);
+      if(xrSession!==session||!xrMode)return;
+
+      const gl=renderers[0].gl,baseLayer=session.renderState.baseLayer;
+      gl.bindFramebuffer(gl.FRAMEBUFFER,baseLayer.framebuffer);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.disable(gl.DEPTH_TEST);
+      gl.clearColor(0,0,0,0);
+      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+
+      const views=pose.views;
+      if(views.length>=2){
+        // Native stereo hardware: use the real per-eye poses and projections.
+        for(const view of views){
+          const vp=baseLayer.getViewport(view);
+          const viewFromApp=mat4Multiply(view.transform.inverse.matrix,xrOrigin);
+          drawMeshes(renderers[0],view.projectionMatrix,viewFromApp,vp);
+          drawXRReticle(gl,vp);
+        }
+      }else if(views.length===1){
+        // Phone AR commonly exposes one central view. Render two slightly
+        // separated eye cameras into side-by-side halves of that same layer.
+        const view=views[0],vp=baseLayer.getViewport(view);
+        const halfWidth=Math.floor(vp.width/2);
+        const left={x:vp.x,y:vp.y,width:halfWidth,height:vp.height};
+        const right={x:vp.x+halfWidth,y:vp.y,width:vp.width-halfWidth,height:vp.height};
+        const centerView=mat4Multiply(view.transform.inverse.matrix,xrOrigin);
+        const leftView=mat4Multiply(translationMatrix(.032,0,0),centerView);
+        const rightView=mat4Multiply(translationMatrix(-.032,0,0),centerView);
+        const fov=72*Math.PI/180;
+        drawMeshes(renderers[0],perspective(fov,left.width/left.height,.05,40),leftView,left);
+        drawMeshes(renderers[0],perspective(fov,right.width/right.height,.05,40),right);
+      }
+
+      const emulated=pose.emulatedPosition===true;
+      if(xrPositionIsEmulated!==emulated){
+        xrPositionIsEmulated=emulated;
+        const stereoLabel=views.length>=2?'native stereo':'generated left/right stereo';
+        setStatus(emulated
+          ? 'Headset mode active · '+stereoLabel+' · position is estimated, not full 6DoF.'
+          : 'Headset mode active · '+stereoLabel+' · 6DoF positional tracking is live.');
+      }
+    };
+    session.requestAnimationFrame(onXRFrame);
+  }
+
+  function requestMotionPermissionFromGesture(){
+    try{
+      if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+        return DeviceOrientationEvent.requestPermission().then(result=>result==='granted').catch(()=>false);
+      }
+      return Promise.resolve(typeof DeviceOrientationEvent!=='undefined');
+    }catch(_){return Promise.resolve(false);}
+  }
+
+  async function startHeadsetMode(){
+    const startButton=document.getElementById('startModeBtn');
+    startButton.disabled=true;
+    setStatus('Requesting headset tracking and motion permission…');
+    if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+    videos.forEach(v=>{v.pause();v.srcObject=null;});
+
+    // Call the permission APIs from the same user gesture.
+    const sessionRequest=navigator.xr
+      ? navigator.xr.requestSession('immersive-ar',{
+          requiredFeatures:['local'],
+          optionalFeatures:['local-floor','dom-overlay'],
+          domOverlay:{root:document.body}
+        }).then(session=>({ok:true,session}),error=>({ok:false,error}))
+      : Promise.resolve({ok:false,error:Error('WebXR is unavailable in this browser.')});
+    const motionRequest=requestMotionPermissionFromGesture();
+
+    const [xrResult,motionGranted]=await Promise.all([sessionRequest,motionRequest]);
+    if(motionGranted){
+      gyroEnabled=true;
+      referenceOrientation=null;
+    }
+
+    if(xrResult.ok){
+      try{
+        await setupXRSession(xrResult.session);
+        startButton.disabled=false;
+        return;
+      }catch(e){
+        try{await xrResult.session.end();}catch(_){}
+        setStatus('WebXR setup failed: '+e.message+' · switching to split-screen camera mode.');
+      }
+    }else{
+      setStatus('6DoF WebXR is unavailable: '+xrResult.error.message+' · switching to split-screen camera mode.');
+    }
+
+    // Fallback still starts camera + gyro together, but is clearly marked 3DoF.
+    const cameraStarted=await startCamera();
+    if(cameraStarted&&motionGranted){
+      setStatus('Split-screen camera mode active · gyroscope enabled (3DoF only). This browser did not provide WebXR AR tracking.');
+    }else if(cameraStarted){
+      setStatus('Camera mode active · motion permission unavailable, so head rotation may not track.');
+    }else{
+      setStatus('Headset tracking was unavailable and camera startup failed. Check HTTPS and camera permission, then try again.');
+    }
+    startButton.disabled=false;
+  }
+
+  async function endHeadsetMode(){
+    if(xrSession){try{await xrSession.end();}catch(_){}}
+    else{
       if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
       videos.forEach(v=>{v.pause();v.srcObject=null;});
-
-      session=await navigator.xr.requestSession('immersive-ar',{
-        requiredFeatures:['local'],
-        optionalFeatures:['local-floor']
-      });
-      xrSession=session;
-      const layer=new XRWebGLLayer(session,gl,{alpha:true,antialias:true});
-      session.updateRenderState({baseLayer:layer});
-      const referenceSpace=await session.requestReferenceSpace('local');
-      xrMode=true;xrOrigin=null;
-      setStatus('6DoF AR tracking active · move the phone to move through the virtual room.');
-
-      session.addEventListener('end',()=>{
-        if(xrSession===session){
-          xrSession=null;xrMode=false;xrOrigin=null;
-          setStatus('6DoF session ended · restarting camera passthrough.');
-          requestAnimationFrame(draw);
-          startCamera();
-        }
-      },{once:true});
-
-      const onXRFrame=(time,frame)=>{
-        if(xrSession!==session)return;
-        session.requestAnimationFrame(onXRFrame);
-        const pose=frame.getViewerPose(referenceSpace);
-        if(!pose)return;
-        if(!xrOrigin)xrOrigin=new Float32Array(pose.transform.matrix);
-
-        gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);
-        gl.clearColor(0,0,0,0);
-        gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-        for(const view of pose.views){
-          const viewport=layer.getViewport(view);
-          // Anchor the virtual room at the viewer's starting pose. The changing
-          // XR view matrix then includes both rotation and physical translation.
-          const viewFromReference=view.transform.inverse.matrix;
-          const viewFromApp=mat4Multiply(viewFromReference,xrOrigin);
-          drawMeshes(renderers[0],view.projectionMatrix,viewFromApp,viewport);
-        }
-      };
-      session.requestAnimationFrame(onXRFrame);
-    }catch(e){
-      if(session){
-        try{await session.end();}catch(_){}
-      }
-      xrSession=null;xrMode=false;xrOrigin=null;
-      setStatus('6DoF unavailable: '+e.message);
-      requestAnimationFrame(draw);
-      if(!stream)startCamera();
+      gyroEnabled=false;referenceOrientation=null;
+      setStatus('Headset mode stopped.');
     }
   }
   function togglePanels(){showPanels=!showPanels;setStatus(showPanels?'Side panels visible.':'Side panels hidden. Control Center stays available.');}
+  function showSystemMenu(){document.getElementById('setup').classList.remove('hidden');}
   const actions={
-    'START CAMERA':startCamera,'ENABLE GYRO':enableGyro,'RECENTER VIEW':recenter,
-    'TOGGLE SIDE PANELS':togglePanels,'FULLSCREEN':fullscreen
+    'RECENTER VIEW':recenter,'TOGGLE SIDE PANELS':togglePanels,
+    'EXIT HEADSET MODE':endHeadsetMode,'SHOW SYSTEM MENU':showSystemMenu,
+    'FULLSCREEN':fullscreen
   };
 
   // The menu is a real plane in 3D. Cast a ray from the viewer through
   // either a touch point or the center reticle and test where it hits the plane.
-  const buttonLabels=['START CAMERA','ENABLE GYRO','RECENTER VIEW','TOGGLE SIDE PANELS','FULLSCREEN'];
+  const buttonLabels=['RECENTER VIEW','TOGGLE SIDE PANELS','EXIT HEADSET MODE','SHOW SYSTEM MENU','FULLSCREEN'];
   function cameraBasis(){
     const forward=normalize3(smoothForward);
     const right=normalize3(cross3(forward,smoothUp));
@@ -396,13 +537,13 @@
     return null;
   }
   function updateGaze(dt){
-    if(!gyroEnabled){
+    if(!gyroEnabled&&!xrMode){
       gazeTarget=null;gazeElapsed=0;gazeFired=null;
       reticles.forEach(r=>{r.classList.remove('dwell');r.style.setProperty('--dwell','0%');});
       hint.textContent=defaultHint;
       return;
     }
-    const target=buttonAtRay([0,0,0],smoothForward);
+    const target=xrMode?buttonAtRay(xrGazeOrigin,xrGazeForward):buttonAtRay([0,0,0],smoothForward);
     if(target!==gazeTarget){
       gazeTarget=target;gazeElapsed=0;gazeFired=null;
     }
@@ -434,11 +575,8 @@
     c.addEventListener('pointerup',handleTap);
     c.style.touchAction='none';
   });
-  document.getElementById('cameraBtn').onclick=startCamera;
-  document.getElementById('gyroBtn').onclick=enableGyro;
-  document.getElementById('xrBtn').onclick=startSixDof;
+  document.getElementById('startModeBtn').onclick=startHeadsetMode;
   document.getElementById('recenterBtn').onclick=recenter;
-  document.getElementById('fullscreenBtn').onclick=fullscreen;
   document.getElementById('closeBtn').onclick=()=>document.getElementById('setup').classList.add('hidden');
   document.getElementById('showSetup').onclick=()=>document.getElementById('setup').classList.remove('hidden');
   document.addEventListener('fullscreenchange',()=>document.getElementById('showSetup').classList.toggle('visible',!!document.fullscreenElement));
