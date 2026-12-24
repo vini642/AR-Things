@@ -51,6 +51,10 @@
     box-shadow:0 10px 34px rgba(0,0,0,.42), inset 0 0 22px rgba(66,190,220,.06);
     backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
     transform-style:preserve-3d; touch-action:none; user-select:none;\n    translate:var(--gyro-x,0px) var(--gyro-y,0px);
+    rotate: y var(--gyro-yaw,0deg);
+    transform-origin:50% 50%;
+    /* Counter-rotation makes these panels appear anchored in the room. */
+    transform:perspective(700px) rotateX(var(--gyro-pitch,0deg)) rotateZ(var(--gyro-roll,0deg));
   }
   .window-bar {
     display:flex; align-items:center; gap:7px; padding:7px 9px;
@@ -107,7 +111,7 @@
           <button class="vr-button" data-action="fullscreen"><span>⛶</span> FULLSCREEN</button>
           <button class="vr-button wide" data-action="hud"><span>◈</span> TOGGLE HUD</button>
         </div>
-        <p class="window-help">Tap a control · drag this window to reposition</p>
+        <p class="window-help">Tap controls · drag windows · turn head to look around</p>
       </div>
     </div>
     <div class="spatial-window app-window">
@@ -132,7 +136,7 @@
           <button class="vr-button" data-action="fullscreen"><span>⛶</span> FULLSCREEN</button>
           <button class="vr-button wide" data-action="hud"><span>◈</span> TOGGLE HUD</button>
         </div>
-        <p class="window-help">Tap a control · drag this window to reposition</p>
+        <p class="window-help">Tap controls · drag windows · turn head to look around</p>
       </div>
     </div>
     <div class="spatial-window app-window">
@@ -154,7 +158,9 @@
   const statusLines = [...document.querySelectorAll('.info-window .status')];
   const setStatus = text => statusLines.forEach(el => el.textContent = '● ' + text);
   let stream = null, gyroOn = false, hudVisible = true;
-  let baseBeta = null, baseGamma = null, smoothX = 0, smoothY = 0;
+  let baseAlpha = null, baseBeta = null, baseGamma = null;
+  let smoothYaw = 0, smoothPitch = 0, smoothRoll = 0;
+  let lastSensorAt = 0;
   const glStates = [];
 
   const vertexSource = `#version 300 es
@@ -279,19 +285,45 @@
     }
   }
 
+  function angleDelta(value, origin) {
+    // Shortest signed angular distance, so crossing 0°/360° stays continuous.
+    return ((value - origin + 540) % 360) - 180;
+  }
+
   function orientation(e) {
-    if (!gyroOn || e.beta == null || e.gamma == null) return;
-    if (baseBeta == null || baseGamma == null) {
-      baseBeta = e.beta; baseGamma = e.gamma;
+    if (!gyroOn || e.alpha == null || e.beta == null || e.gamma == null) return;
+    if (baseAlpha == null || baseBeta == null || baseGamma == null) {
+      baseAlpha = e.alpha; baseBeta = e.beta; baseGamma = e.gamma;
     }
-    const dx = Math.max(-1, Math.min(1, (e.gamma - baseGamma) / 38));
-    const dy = Math.max(-1, Math.min(1, (e.beta - baseBeta) / 38));
-    smoothX += (dx - smoothX) * .14;
-    smoothY += (dy - smoothY) * .14;
+
+    // A world-locked panel should move opposite to the headset's rotation.
+    // Alpha supplies yaw; beta/gamma provide pitch/roll response.
+    const yaw = Math.max(-75, Math.min(75, angleDelta(e.alpha, baseAlpha)));
+    const pitch = Math.max(-55, Math.min(55, e.beta - baseBeta));
+    const roll = Math.max(-45, Math.min(45, e.gamma - baseGamma));
+
+    smoothYaw += (yaw - smoothYaw) * .18;
+    smoothPitch += (pitch - smoothPitch) * .18;
+    smoothRoll += (roll - smoothRoll) * .18;
+
+    const yawPx = (-smoothYaw * 5.2).toFixed(1);
+    const pitchPx = (smoothPitch * 4.2).toFixed(1);
+    const yawDeg = (-smoothYaw * .72).toFixed(2);
+    const pitchDeg = (smoothPitch * .28).toFixed(2);
+    const rollDeg = (-smoothRoll * .30).toFixed(2);
+
     huds.forEach(hud => {
-      hud.style.setProperty('--gyro-x', `${(-smoothX * 18).toFixed(1)}px`);
-      hud.style.setProperty('--gyro-y', `${(smoothY * 13).toFixed(1)}px`);
+      hud.style.setProperty('--gyro-x', `${yawPx}px`);
+      hud.style.setProperty('--gyro-y', `${pitchPx}px`);
+      hud.style.setProperty('--gyro-yaw', `${yawDeg}deg`);
+      hud.style.setProperty('--gyro-pitch', `${pitchDeg}deg`);
+      hud.style.setProperty('--gyro-roll', `${rollDeg}deg`);
     });
+    const now = performance.now();
+    if (now - lastSensorAt > 1000) {
+      lastSensorAt = now;
+      setStatus(`WORLD-LOCK SIM · Y ${Math.round(yaw)}° P ${Math.round(pitch)}°`);
+    }
   }
   window.addEventListener('deviceorientation', orientation, true);
 
@@ -302,8 +334,8 @@
         const result = await DeviceOrientationEvent.requestPermission();
         if (result !== 'granted') throw new Error('Motion permission was not granted.');
       }
-      baseBeta = null; baseGamma = null; gyroOn = true;
-      setStatus('GYROSCOPE ACTIVE · 3DOF');
+      baseAlpha = null; baseBeta = null; baseGamma = null; gyroOn = true;
+      setStatus('GYROSCOPE ACTIVE · TURN YOUR HEAD');
     } catch (e) {
       setStatus('MOTION ERROR · ' + e.message);
     }
@@ -311,10 +343,14 @@
 
   function recenter() {
     if (!gyroOn) { setStatus('ENABLE GYROSCOPE FIRST'); return; }
-    baseBeta = null; baseGamma = null; smoothX = 0; smoothY = 0;
+    baseAlpha = null; baseBeta = null; baseGamma = null;
+    smoothYaw = 0; smoothPitch = 0; smoothRoll = 0;
     huds.forEach(hud => {
       hud.style.setProperty('--gyro-x', '0px');
       hud.style.setProperty('--gyro-y', '0px');
+      hud.style.setProperty('--gyro-yaw', '0deg');
+      hud.style.setProperty('--gyro-pitch', '0deg');
+      hud.style.setProperty('--gyro-roll', '0deg');
     });
     setStatus('VIEW RECENTERED');
   }
