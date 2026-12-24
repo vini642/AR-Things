@@ -12,7 +12,7 @@
   .eye{position:relative;width:50%;height:100%;overflow:hidden;background:#03070c}
   .eye+ .eye{border-left:1px solid rgba(255,255,255,.13)}
   video,.scene{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-  video{transform:scaleY(-1);background:#03070c}
+  video{transform:none;background:#03070c}
   .scene{pointer-events:auto}
   #setup{position:fixed;z-index:10;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,420px);padding:18px;border:1px solid #37677a;border-radius:16px;background:rgba(4,13,23,.96);box-shadow:0 15px 60px #000b}
   #setup h1{font-size:21px;color:#67e8f9;margin:0 0 5px}
@@ -54,7 +54,7 @@
   const status=document.getElementById('status');
   const setStatus=s=>status.textContent=s;
   let stream=null,gyroEnabled=false,showPanels=true;
-  let refAlpha=null,refBeta=null,refGamma=null;
+  let referenceOrientation=null;
   let yaw=0,pitch=0,roll=0,syaw=0,spitch=0,sroll=0;
   let lastTick=0;
   const renderers=[];
@@ -80,13 +80,19 @@
     return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
   }
   function viewMatrix(y,p,r){
-    // Inverse head orientation: the world stays still while the viewpoint turns.
-    const cy=Math.cos(-y),sy=Math.sin(-y),cp=Math.cos(-p),sp=Math.sin(-p),cr=Math.cos(-r),sr=Math.sin(-r);
-    // Rz(-roll) * Rx(-pitch) * Ry(-yaw)
-    const m00=cr*cy+sr*sp*sy, m01=-sr*cp, m02=cr*sy-sr*sp*cy;
-    const m10=sr*cy-cr*sp*sy, m11=cr*cp, m12=sr*sy+cr*sp*cy;
-    const m20=-cp*sy, m21=-sp, m22=cp*cy;
-    return new Float32Array([m00,m10,m20,0,m01,m11,m21,0,m02,m12,m22,0,0,0,0,1]);
+    const cp=Math.cos(p),sp=Math.sin(p),cy=Math.cos(y),sy=Math.sin(y);
+    const fx=sy*cp, fy=sp, fz=-cy*cp;
+    // right = normalize(forward x worldUp), up = right x forward
+    let rx=-fz, rz=fx;
+    const rl=Math.hypot(rx,rz)||1;rx/=rl;rz/=rl;
+    const ux=-rz*fy, uy=rz*fx-rx*fz, uz=rx*fy;
+    // Column-major view rotation (camera at origin, no roll).
+    return new Float32Array([
+      rx,ux,-fx,0,
+      0,uy,-fy,0,
+      rz,uz,-fz,0,
+      0,0,0,1
+    ]);
   }
   function makePanelTexture(title,lines,buttons){
     const c=document.createElement('canvas');c.width=640;c.height=420;
@@ -178,17 +184,51 @@
       setStatus('Camera active · duplicated passthrough feed.');
     }catch(e){setStatus('Camera error: '+e.message);}
   }
-  function delta(a,b){return ((a-b+540)%360)-180;}
+  // Quaternion helpers. DeviceOrientation is an intrinsic Z-X'-Y'' rotation.
+  function qMul(a,b){
+    return [
+      a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3],
+      a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2],
+      a[0]*b[2]-a[1]*b[3]+a[2]*b[0]+a[3]*b[1],
+      a[0]*b[3]+a[1]*b[2]-a[2]*b[1]+a[3]*b[0]
+    ];
+  }
+  function qAxis(axis,angle){
+    const s=Math.sin(angle/2),c=Math.cos(angle/2);
+    return [c,axis[0]*s,axis[1]*s,axis[2]*s];
+  }
+  function qInverse(q){return [q[0],-q[1],-q[2],-q[3]];}
+  function qRotate(q,v){
+    const p=[0,v[0],v[1],v[2]],r=qMul(qMul(q,p),qInverse(q));
+    return [r[1],r[2],r[3]];
+  }
+  function orientationQuaternion(e){
+    const rad=Math.PI/180;
+    const alpha=(e.alpha||0)*rad;
+    const beta=(e.beta||0)*rad;
+    const gamma=(e.gamma||0)*rad;
+    const screenAngle=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*rad;
+    const qz=qAxis([0,0,1],alpha);
+    const qx=qAxis([1,0,0],beta);
+    const qy=qAxis([0,1,0],gamma);
+    const qScreen=qAxis([0,0,1],-screenAngle);
+    return qMul(qMul(qMul(qz,qx),qy),qScreen);
+  }
   function onOrientation(e){
     if(!gyroEnabled||e.alpha==null||e.beta==null||e.gamma==null)return;
-    if(refAlpha===null){refAlpha=e.alpha;refBeta=e.beta;refGamma=e.gamma;}
-    // Head orientation changes the view matrix; panels remain at fixed world coordinates.
-    yaw=delta(e.alpha,refAlpha)*Math.PI/180;
-    pitch=(e.beta-refBeta)*Math.PI/180;
-    roll=(e.gamma-refGamma)*Math.PI/180;
-    yaw=Math.max(-Math.PI*.85,Math.min(Math.PI*.85,yaw));
-    pitch=Math.max(-Math.PI*.48,Math.min(Math.PI*.48,pitch));
-    roll=Math.max(-Math.PI*.4,Math.min(Math.PI*.4,roll));
+    const current=orientationQuaternion(e);
+    if(!referenceOrientation){referenceOrientation=current;return;}
+    // Relative phone orientation, expressed from the recentered headset pose.
+    const relative=qMul(qInverse(referenceOrientation),current);
+    // Use the rotated forward vector to derive look direction. This deliberately
+    // ignores device roll so tilting the headset sideways does not become camera roll.
+    const forward=qRotate(relative,[0,0,-1]);
+    const fx=forward[0],fy=forward[1],fz=forward[2];
+    yaw=Math.atan2(fx,-fz);
+    pitch=Math.asin(Math.max(-1,Math.min(1,fy)));
+    yaw=Math.max(-Math.PI*.48,Math.min(Math.PI*.48,yaw));
+    pitch=Math.max(-Math.PI*.44,Math.min(Math.PI*.44,pitch));
+    roll=0;
   }
   window.addEventListener('deviceorientation',onOrientation,true);
   async function enableGyro(){
@@ -197,10 +237,10 @@
       if(typeof DeviceOrientationEvent.requestPermission==='function'){
         const result=await DeviceOrientationEvent.requestPermission();if(result!=='granted')throw Error('Motion permission denied.');
       }
-      gyroEnabled=true;refAlpha=refBeta=refGamma=null;setStatus('Gyroscope active · rotate your head to look around the fixed 3D room.');
+      gyroEnabled=true;referenceOrientation=null;setStatus('Gyroscope active · rotate your head to look around the fixed 3D room.');
     }catch(e){setStatus('Gyroscope error: '+e.message);}
   }
-  function recenter(){refAlpha=refBeta=refGamma=null;yaw=pitch=roll=0;setStatus('View recentered.');}
+  function recenter(){referenceOrientation=null;yaw=pitch=roll=0;syaw=spitch=sroll=0;setStatus('View recentered. Hold your preferred forward direction for a moment.');}
   async function fullscreen(){try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();else await document.exitFullscreen();}catch(e){setStatus('Fullscreen error: '+e.message);}}
   function togglePanels(){showPanels=!showPanels;setStatus(showPanels?'3D windows visible.':'3D windows hidden.');}
   const actions={
@@ -211,14 +251,16 @@
   // Project world-space button centers to screen coordinates for touch selection.
   function project(point,canvas){
     const [x,y,z]=point;
-    const cy=Math.cos(-syaw),sy=Math.sin(-syaw),cp=Math.cos(-spitch),sp=Math.sin(-spitch),cr=Math.cos(-sroll),sr=Math.sin(-sroll);
-    const m00=cr*cy+sr*sp*sy,m01=-sr*cp,m02=cr*sy-sr*sp*cy;
-    const m10=sr*cy-cr*sp*sy,m11=cr*cp,m12=sr*sy+cr*sp*cy;
-    const m20=-cp*sy,m21=-sp,m22=cp*cy;
-    const vx=m00*x+m01*y+m02*z,vy=m10*x+m11*y+m12*z,vz=m20*x+m21*y+m22*z;
-    if(vz>=-.08)return null;
+    const cp=Math.cos(spitch),sp=Math.sin(spitch),cy=Math.cos(syaw),sy=Math.sin(syaw);
+    const fx=sy*cp,fy=sp,fz=-cy*cp;
+    let rx=-fz,rz=fx;const rl=Math.hypot(rx,rz)||1;rx/=rl;rz/=rl;
+    const ux=-rz*fy,uy=rz*fx-rx*fz,uz=rx*fy;
+    const vx=rx*x+0*y+rz*z;
+    const vy=ux*x+uy*y+uz*z;
+    const vz=-(fx*x+fy*y+fz*z);
+    if(vz<=.08)return null;
     const aspect=canvas.width/canvas.height,f=1/Math.tan(72*Math.PI/360);
-    const nx=(vx*f/aspect)/(-vz),ny=(vy*f)/(-vz);
+    const nx=(vx*f/aspect)/vz,ny=(vy*f)/vz;
     return {x:(nx+1)*.5*canvas.clientWidth,y:(1-ny)*.5*canvas.clientHeight};
   }
   function handleTap(event){
