@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <title>AR Golf — M2</title>
+  <title>AR Golf — M3</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; }
     * { box-sizing: border-box; }
@@ -25,6 +25,7 @@
     #reticle:after { content:''; position:absolute; left:50%; top:50%; width:5px; height:5px; background:#b8f36b; border-radius:50%; transform:translate(-50%,-50%); }
     #start { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); min-width:190px; font-size:16px; }
     #place { min-width:120px; }
+    #aimHud { position:absolute; left:50%; top:calc(50% + 34px); transform:translateX(-50%); display:none; white-space:nowrap; font-size:12px; color:#e8f4e9; text-shadow:0 2px 8px #000; }
     #powerHud { position:absolute; left:50%; bottom:22%; transform:translateX(-50%); width:min(72vw,300px); display:none; text-align:center; }
     #powerHud .powerTrack { height:10px; background:#ffffff35; border-radius:99px; overflow:hidden; margin-top:8px; }
     #powerFill { height:100%; width:0%; background:#b8f36b; border-radius:99px; }
@@ -45,6 +46,7 @@
     <div id="hint">Start AR, then slowly move your phone to scan a surface.</div>
     <div id="reticle"></div>
     <div class="panel" id="gameHud"><strong id="strokes">Strokes: 0</strong><div class="small" id="gameMessage">Hold anywhere to shoot</div></div>
+    <div id="aimHud">Aim by pointing your phone</div>
     <div class="panel" id="powerHud"><strong id="powerLabel">Shot power 0%</strong><div class="powerTrack"><div id="powerFill"></div></div></div>
     <button id="start">Start AR</button>
     <div id="bottom">
@@ -106,12 +108,17 @@
     const ballRadius = 0.02135;
     const ballState = { velocity: new THREE.Vector3(), charging: false, chargeStart: 0, strokes: 0, holed: false };
     const powerHud = document.querySelector('#powerHud');
+    const aimHud = document.querySelector('#aimHud');
     const powerFill = document.querySelector('#powerFill');
     const powerLabel = document.querySelector('#powerLabel');
     const gameHud = document.querySelector('#gameHud');
     const strokesLabel = document.querySelector('#strokes');
     const gameMessage = document.querySelector('#gameMessage');
     let lastFrameTime = 0;
+    let aimGuide = null;
+    let aimLine = null;
+    let aimHead = null;
+    const aimDirection = new THREE.Vector3();
 
     function setStatus(message) { statusText.textContent = message; }
 
@@ -152,6 +159,24 @@
       ball.position.set(0, 0.035 + ballRadius, 1.15);
       group.add(ball);
       window.__arGolfBall = ball;
+
+      // A subtle direction guide follows the phone's current facing direction.
+      const guideGeometry = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -0.85)
+      ]);
+      aimLine = new THREE.Line(guideGeometry, new THREE.LineDashedMaterial({ color: 0xd9ff9b, dashSize: 0.10, gapSize: 0.055, transparent: true, opacity: 0.9 }));
+      aimLine.computeLineDistances();
+      aimLine.position.set(0, 0.012, 0);
+      group.add(aimLine);
+      aimHead = new THREE.Mesh(
+        new THREE.ConeGeometry(0.045, 0.12, 12),
+        new THREE.MeshBasicMaterial({ color: 0xd9ff9b })
+      );
+      aimHead.rotation.x = -Math.PI / 2;
+      aimHead.position.set(0, 0.012, -0.88);
+      group.add(aimHead);
+      aimGuide = { line: aimLine, head: aimHead };
+      window.__arGolfAimGuide = aimGuide;
 
       const flagPole = new THREE.Mesh(
         new THREE.CylinderGeometry(0.012, 0.012, 0.65, 8),
@@ -250,8 +275,8 @@
 
     function releaseShot() {
       if (!ballState.charging || !ball || !course) return;
-      const heldSeconds = Math.min(2.0, (performance.now() - ballState.chargeStart) / 1000);
-      const power = Math.max(0.08, heldSeconds / 2.0);
+      const heldSeconds = Math.min(1.8, (performance.now() - ballState.chargeStart) / 1000);
+      const power = Math.max(0.08, heldSeconds / 1.8);
       ballState.charging = false;
       powerHud.style.display = 'none';
 
@@ -266,17 +291,45 @@
         return;
       }
       localForward.normalize();
-      const shotSpeed = 0.45 + power * 3.2;
-      ballState.velocity.set(localForward.x * shotSpeed, 0.35 + power * 0.55, localForward.z * shotSpeed);
+      const shotSpeed = 0.55 + power * 3.0;
+      ballState.velocity.set(localForward.x * shotSpeed, 0.12 + power * 0.28, localForward.z * shotSpeed);
       ballState.strokes += 1;
       strokesLabel.textContent = `Strokes: ${ballState.strokes}`;
       gameMessage.textContent = `Shot ${ballState.strokes} · ${Math.round(power * 100)}% power`;
       setStatus('Ball in motion');
     }
 
+    function updateAimGuide() {
+      if (!placed || !course || !ball || !aimGuide || !session) return;
+      const xrCamera = renderer.xr.getCamera(camera);
+      xrCamera.getWorldDirection(aimDirection);
+      aimDirection.applyQuaternion(course.quaternion.clone().invert());
+      aimDirection.y = 0;
+      if (aimDirection.lengthSq() < 0.0001) {
+        aimGuide.line.visible = false;
+        aimGuide.head.visible = false;
+        return;
+      }
+      aimDirection.normalize();
+      const start = new THREE.Vector3(ball.position.x, ballRadius + 0.012, ball.position.z);
+      const end = start.clone().addScaledVector(aimDirection, 0.85);
+      const positions = aimGuide.line.geometry.attributes.position;
+      positions.setXYZ(0, start.x, start.y, start.z);
+      positions.setXYZ(1, end.x, end.y, end.z);
+      positions.needsUpdate = true;
+      aimGuide.line.geometry.computeBoundingSphere();
+      aimGuide.line.computeLineDistances();
+      aimGuide.head.position.copy(end);
+      aimGuide.head.position.addScaledVector(aimDirection, 0.07);
+      aimGuide.head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), aimDirection.clone().negate());
+      aimGuide.line.visible = !ballState.holed;
+      aimGuide.head.visible = !ballState.holed;
+      aimHud.style.display = ballState.holed ? 'none' : 'block';
+    }
+
     function updateChargeHud() {
       if (!ballState.charging) return;
-      const power = Math.min(1, (performance.now() - ballState.chargeStart) / 2000);
+      const power = Math.min(1, (performance.now() - ballState.chargeStart) / 1800);
       powerFill.style.width = `${power * 100}%`;
       powerLabel.textContent = `Shot power ${Math.round(power * 100)}%`;
     }
@@ -334,7 +387,7 @@
           }
         }
         updateChargeHud();
-        if (placed) updateBall(dt);
+        if (placed) { updateBall(dt); updateAimGuide(); }
         renderer.render(scene, camera);
       });
     }
@@ -375,7 +428,8 @@
       updateScale();
       hint.style.display = 'none';
       placeButton.textContent = 'Move course';
-      setStatus('Course placed — hold to shoot');
+      setStatus('Course placed — point phone to aim');
+      gameMessage.textContent = 'Point to aim · Hold to charge · Release to shoot';
     }
 
     function onSessionEnd() {
@@ -385,6 +439,7 @@
       placed = false;
       ball = null;
       gameHud.style.display = 'none';
+      aimHud.style.display = 'none';
       if (course) { scene.remove(course); course = null; }
       reticle.visible = false;
       startButton.hidden = false;
