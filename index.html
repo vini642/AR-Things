@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#050b13">
-<title>Nova AR-VR v1.0 — Unified Headset Mode</title>
+<title>Nova AR-VR v1.1 — Camera diagnostics</title>
 <style>
   *{box-sizing:border-box}
   html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#03070c;color:#eafaff;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
@@ -38,7 +38,7 @@
   <section class="eye"><video id="videoR" autoplay muted playsinline></video><canvas class="scene" id="glR"></canvas><div class="reticle"></div></section>
 </div>
 <div id="setup">
-  <h1>Nova AR-VR v1.0 🥽</h1>
+  <h1>Nova AR-VR v1.1 🥽</h1>
   <p>One button starts headset mode with AR camera passthrough, positional tracking and a left/right stereo view. On phones that provide only one AR view, Nova generates the two eye views itself. This requires WebXR AR tracking support.</p>
   <div class="actions">
     <button class="primary" id="startModeBtn">Start headset mode</button>
@@ -264,14 +264,48 @@
   requestAnimationFrame(draw);
 
   async function startCamera(){
-    try{
-      if(!navigator.mediaDevices?.getUserMedia)throw Error('Camera requires HTTPS and a supported browser.');
-      if(stream)stream.getTracks().forEach(t=>t.stop());
-      stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:60}}});
-      videos.forEach(v=>{v.srcObject=stream;v.play().catch(()=>{});});
-      setStatus('Camera active · duplicated passthrough feed.');
-      return true;
-    }catch(e){setStatus('Camera error: '+e.message);return false;}
+    if(!window.isSecureContext){
+      setStatus('Camera unavailable: this page is not a secure HTTPS context. Open the GitHub Pages HTTPS address.');
+      return false;
+    }
+    if(!navigator.mediaDevices?.getUserMedia){
+      setStatus('Camera unavailable: this browser does not expose getUserMedia. Try current Chrome on Android.');
+      return false;
+    }
+    if(stream)stream.getTracks().forEach(t=>t.stop());
+    stream=null;
+
+    // Some Android browsers reject high-resolution or frame-rate constraints.
+    // Retry with progressively simpler requests instead of failing outright.
+    const attempts=[
+      {audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}},
+      {audio:false,video:{facingMode:'environment'}},
+      {audio:false,video:true}
+    ];
+    let lastError=null;
+    for(let i=0;i<attempts.length;i++){
+      try{
+        stream=await navigator.mediaDevices.getUserMedia(attempts[i]);
+        videos.forEach(v=>{
+          v.srcObject=stream;
+          const playResult=v.play();
+          if(playResult&&typeof playResult.catch==='function')playResult.catch(()=>{});
+        });
+        setStatus('Camera active · duplicated passthrough feed.');
+        return true;
+      }catch(e){
+        lastError=e;
+        // A denied permission or unavailable camera won't improve by changing
+        // resolution, so stop retrying and show the actual browser error.
+        if(e?.name==='NotAllowedError'||e?.name==='SecurityError'||
+           e?.name==='NotFoundError'||e?.name==='NotReadableError')break;
+      }
+    }
+    const name=lastError?.name||'CameraError';
+    const message=lastError?.message||'The browser did not provide more details.';
+    setStatus('Camera failed ('+name+'): '+message+
+      (name==='NotAllowedError'?' · Allow camera access for this site in Chrome site settings.':''));
+    return false;
   }
   // Quaternion helpers. DeviceOrientation is an intrinsic Z-X'-Y'' rotation.
   function qMul(a,b){
@@ -474,7 +508,9 @@
     }else if(cameraStarted){
       setStatus('Camera mode active · motion permission unavailable, so head rotation may not track.');
     }else{
-      setStatus('Headset tracking was unavailable and camera startup failed. Check HTTPS and camera permission, then try again.');
+      // startCamera() already displayed the precise reason (permission,
+      // missing camera, browser restriction, or another device using it).
+      // Keep that diagnostic visible rather than replacing it with a generic one.
     }
     startButton.disabled=false;
   }
