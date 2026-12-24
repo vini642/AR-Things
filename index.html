@@ -51,8 +51,39 @@
     </div>
   </div>
 
-  <script type="module">
-    import * as THREE from 'three';
+  <script>
+    // Attach the button handler before loading any external dependencies.
+    const startButton = document.querySelector('#start');
+    const statusText = document.querySelector('#status');
+    let appStarted = false;
+    startButton.addEventListener('click', async () => {
+      if (appStarted) return;
+      startButton.disabled = true;
+      statusText.textContent = 'Checking AR support…';
+      try {
+        if (!window.isSecureContext) {
+          throw new Error('AR needs HTTPS. Open this page from an HTTPS website, not directly as a file.');
+        }
+        if (!navigator.xr) {
+          throw new Error('WebXR is unavailable. Try the latest Google Chrome on Android and check that Google Play Services for AR is installed.');
+        }
+        statusText.textContent = 'Loading 3D engine…';
+        const THREE = await import('https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js');
+        await bootARGolf(THREE);
+        appStarted = true;
+      } catch (error) {
+        console.error('AR Golf startup failed:', error);
+        statusText.textContent = 'AR startup failed';
+        const message = error?.message || String(error);
+        document.querySelector('#hint').style.display = 'block';
+        document.querySelector('#hint').textContent = message;
+        alert('AR Golf could not start:\n\n' + message);
+      } finally {
+        startButton.disabled = false;
+      }
+    });
+
+    async function bootARGolf(THREE) {
 
     const canvas = document.querySelector('#scene');
     const startButton = document.querySelector('#start');
@@ -234,12 +265,7 @@
       setStatus('AR ended');
     }
 
-    startButton.addEventListener('click', async () => {
-      startButton.disabled = true;
-      try { await startAR(); }
-      catch (error) { alert(error.message || String(error)); setStatus('Could not start AR'); }
-      finally { startButton.disabled = false; }
-    });
+    // AR is started by the early, dependency-safe click handler above.
     placeButton.addEventListener('click', placeCourse);
     exitButton.addEventListener('click', () => session?.end());
     addEventListener('resize', () => {
@@ -247,6 +273,8 @@
     });
 
     initThree();
+    await startAR();
+    }
   </script>
 </body>
 </html>
